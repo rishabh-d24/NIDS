@@ -1,0 +1,113 @@
+"""Scapy conversion, pcap reading and the demo capture (no network, no Npcap needed)."""
+
+import json
+
+from scapy.layers.inet import ICMP, IP, TCP, UDP
+from scapy.layers.inet6 import ICMPv6EchoRequest, IPv6
+from scapy.layers.l2 import ARP, Ether
+from scapy.packet import Raw
+from scapy.utils import wrpcap
+
+from nids.capture import from_scapy, read_pcap
+from nids.cli import main
+from nids.engine import Engine
+from nids.config import Config
+from nids.demo import INTRUDER_IP, LAPTOP_IP, ROUTER_IP, write_demo_pcap
+from nids.packet import ACK, SYN
+
+
+def captured(pkt, ts=100.0):
+    """Turn a hand-built packet into bytes and back, as if it had been captured."""
+    p = Ether(bytes(pkt))
+    p.time = ts
+    return p
+
+
+ETH = Ether(src="02:00:00:00:00:01", dst="02:00:00:00:00:02")
+
+
+def test_tcp():
+    info = from_scapy(captured(ETH / IP(src="10.0.0.1", dst="10.0.0.2")
+                               / TCP(sport=1234, dport=80, flags="SA")))
+    assert (info.proto, info.src_port, info.dst_port) == ("tcp", 1234, 80)
+    assert info.tcp_flags == SYN | ACK
+    assert info.ts == 100.0 and info.ip_version == 4
+
+
+def test_udp():
+    info = from_scapy(captured(ETH / IP(src="10.0.0.1", dst="10.0.0.2") / UDP(sport=5, dport=53)))
+    assert (info.proto, info.src_port, info.dst_port) == ("udp", 5, 53)
+
+
+def test_icmp_echo():
+    info = from_scapy(captured(ETH / IP(src="10.0.0.1", dst="10.0.0.2") / ICMP(type=8)))
+    assert info.proto == "icmp" and info.is_echo_request
+
+
+def test_icmp_error_quoting_tcp_is_icmp_not_tcp():
+    pkt = (ETH / IP(src="10.0.0.2", dst="10.0.0.1") / ICMP(type=3, code=3)
+           / IP(src="10.0.0.1", dst="10.0.0.2") / TCP(sport=1234, dport=9999, flags="S"))
+    info = from_scapy(captured(pkt))
+    assert info.proto == "icmp" and info.icmp_type == 3
+    assert not info.is_tcp_probe
+
+
+def test_arp():
+    pkt = ETH / ARP(op=2, hwsrc="02:AA:00:00:00:01", psrc="10.0.0.1", pdst="10.0.0.2")
+    info = from_scapy(captured(pkt))
+    assert (info.proto, info.arp_op, info.src_ip) == ("arp", 2, "10.0.0.1")
+    assert info.src_mac == "02:aa:00:00:00:01"
+
+
+def test_ipv6_tcp_and_ping():
+    tcp6 = from_scapy(captured(ETH / IPv6(src="fe80::1", dst="fe80::2") / TCP(dport=22)))
+    assert (tcp6.proto, tcp6.ip_version, tcp6.dst_port) == ("tcp", 6, 22)
+    ping6 = from_scapy(captured(ETH / IPv6(src="fe80::1", dst="fe80::2") / ICMPv6EchoRequest()))
+    assert ping6.proto == "icmp" and ping6.is_echo_request
+
+
+def test_non_ip_frames_are_skipped():
+    assert from_scapy(captured(Ether(type=0x88CC) / Raw(b"lldp"))) is None
+
+
+def test_read_pcap_round_trip(tmp_path):
+    path = tmp_path / "two.pcap"
+    a = ETH / IP(src="10.0.0.1", dst="10.0.0.2") / TCP(dport=80)
+    b = ETH / IP(src="10.0.0.2", dst="10.0.0.1") / UDP(dport=53)
+    a.time, b.time = 1.0, 2.0
+    wrpcap(str(path), [a, b])
+    infos = list(read_pcap(str(path)))
+    assert [(i.proto, i.ts) for i in infos] == [("tcp", 1.0), ("udp", 2.0)]
+
+
+def test_demo_capture_gives_one_alert_of_each_kind(tmp_path):
+    path = tmp_path / "demo.pcap"
+    write_demo_pcap(str(path))
+    engine = Engine.from_config(Config())
+    alerts = [a for info in read_pcap(str(path)) for a in engine.process(info)]
+
+    by_rule = {a.rule: a for a in alerts}
+    assert sorted(by_rule) == ["arp_spoof", "icmp_flood", "port_scan", "syn_flood"]
+    assert len(alerts) == 4
+    assert (by_rule["port_scan"].src_ip, by_rule["port_scan"].dst_ip) == (INTRUDER_IP, LAPTOP_IP)
+    assert by_rule["syn_flood"].dst_ip == LAPTOP_IP
+    assert by_rule["icmp_flood"].src_ip == INTRUDER_IP
+    assert by_rule["arp_spoof"].src_ip == ROUTER_IP
+
+
+def test_cli_read_writes_alerts_file(tmp_path, capsys):
+    pcap = tmp_path / "demo.pcap"
+    alerts_file = tmp_path / "alerts.jsonl"
+    assert main(["demo", "--out", str(pcap)]) == 0
+    assert main(["read", str(pcap), "--alerts", str(alerts_file), "--quiet"]) == 0
+    records = [json.loads(line) for line in alerts_file.read_text(encoding="utf-8").splitlines()]
+    assert sorted(r["rule"] for r in records) == ["arp_spoof", "icmp_flood", "port_scan",
+                                                  "syn_flood"]
+    assert "Alerts: 4" in capsys.readouterr().out
+
+
+def test_cli_read_missing_or_bad_file(tmp_path):
+    assert main(["read", str(tmp_path / "missing.pcap"), "--alerts", ""]) == 2
+    bad = tmp_path / "bad.pcap"
+    bad.write_bytes(b"this is not a capture file")
+    assert main(["read", str(bad), "--alerts", ""]) == 2

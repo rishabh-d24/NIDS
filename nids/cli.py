@@ -1,0 +1,111 @@
+"""Command line: python -m nids interfaces | live | read FILE"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+from nids import __version__
+from nids.alerts import AlertSink
+from nids.config import ConfigError, load_config
+from nids.engine import Engine
+
+NPCAP_HELP = (
+    "Live capture did not start. On Windows you need:\n"
+    "  1. Npcap installed (https://npcap.com; the Wireshark installer includes it)\n"
+    "  2. this terminal opened as Administrator\n"
+    "  3. a valid interface name (see: python -m nids interfaces)"
+)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="python -m nids",
+        description="A small network intrusion detection system for your own laptop.",
+    )
+    parser.add_argument("--version", action="version", version=f"nids {__version__}")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    sub.add_parser("interfaces", help="list the network interfaces you can capture on")
+
+    demo = sub.add_parser("demo", help="write a synthetic capture file with example attacks "
+                                       "(nothing is sent on the network)")
+    demo.add_argument("--out", default="demo.pcap", help="file to write (default: demo.pcap)")
+
+    def add_common(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--config", help="TOML file with thresholds (see config.example.toml)")
+        p.add_argument("--alerts", default="alerts.jsonl",
+                       help="file to append alerts to, one JSON object per line "
+                            "(default: alerts.jsonl; use '' for none)")
+        p.add_argument("--quiet", action="store_true", help="do not print alerts as they happen")
+
+    live = sub.add_parser("live", help="watch live traffic (needs Npcap and Administrator)")
+    live.add_argument("--iface", help="interface, e.g. 'Wi-Fi' or 'Ethernet', or a name from "
+                                      "'python -m nids interfaces' (default: Scapy's choice)")
+    live.add_argument("--filter", dest="bpf_filter",
+                      help="capture filter in BPF syntax, e.g. 'tcp or arp'")
+    live.add_argument("--count", type=int, default=0,
+                      help="stop after this many packets (default: run until Ctrl+C)")
+    add_common(live)
+
+    read = sub.add_parser("read", help="analyse a saved .pcap or .pcapng file")
+    read.add_argument("file", help="path to the capture file")
+    add_common(read)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+
+    if args.command == "interfaces":
+        from nids.capture import list_interfaces
+        print(list_interfaces())
+        return 0
+
+    if args.command == "demo":
+        from nids.demo import write_demo_pcap
+        count = write_demo_pcap(args.out)
+        print(f"Wrote {count} synthetic packets to {args.out}")
+        print(f"Now try: python -m nids read {args.out}")
+        return 0
+
+    try:
+        config = load_config(args.config)
+    except (OSError, ConfigError) as e:
+        print(f"Config error: {e}", file=sys.stderr)
+        return 2
+
+    engine = Engine.from_config(config)
+    console = None if args.quiet else sys.stdout
+
+    with AlertSink(args.alerts or None, console=console) as sink:
+        def handle(info) -> None:
+            for alert in engine.process(info):
+                sink.emit(alert)
+
+        if args.command == "read":
+            from scapy.error import Scapy_Exception
+
+            from nids.capture import read_pcap
+            try:
+                for info in read_pcap(args.file):
+                    handle(info)
+            except (OSError, Scapy_Exception) as e:
+                print(f"Could not read {args.file}: {e}", file=sys.stderr)
+                return 2
+
+        elif args.command == "live":
+            from nids.capture import sniff_live
+            print("Watching traffic. Press Ctrl+C to stop.", flush=True)
+            try:
+                sniff_live(handle, iface=args.iface, bpf_filter=args.bpf_filter, count=args.count)
+            except KeyboardInterrupt:
+                pass
+            except Exception as e:  # Scapy raises several types when capture is impossible
+                print(f"{NPCAP_HELP}\n\nError from Scapy: {e}", file=sys.stderr)
+                return 2
+
+    print(engine.summary())
+    if args.alerts:
+        print(f"Alerts file: {args.alerts}")
+    return 0

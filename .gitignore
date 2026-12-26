@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# Traffic captures: they reveal your IP addresses and the sites you visit
+*.pcap
+*.pcapng
+*.cap
+captures/
+
+# Datasets and trained models (large, and some licenses forbid re-sharing)
+data/
+models/
+
+# Alerts written by the detector
+alerts*.jsonl
+
+# Local settings and secrets
+config.toml
+.env

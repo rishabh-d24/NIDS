@@ -1,0 +1,31 @@
+# Project instructions for Claude
+
+A learning project: a network intrusion detection system (NIDS) in Python that runs on the owner's own Windows laptop. It will go on GitHub; the owner creates the repo and decides whether it is public.
+
+## Rules
+- Only capture traffic on the owner's own laptop and network. Test attacks only against machines the owner controls (for example a virtual machine). Code in this repo never sends packets: `nids/demo.py` (`python -m nids demo`) writes synthetic packets to a file and nothing else.
+- Never commit packet captures (`*.pcap`, `*.pcapng`), datasets, trained models, alert logs or secrets. `.gitignore` covers them.
+- Keep this project's files separate from the owner's other projects, and never mention those projects in this repo.
+- Never invent results or numbers. Anything in the README or docs that looks like a measurement must come from a real run.
+- Read each dataset's license before using it (step 3) and note it in the README.
+
+## Environment
+- Windows 11, Python 3.13, virtual environment `.venv` (`.venv\Scripts\python.exe`).
+- Live capture needs Npcap (https://npcap.com), installed by the owner, and a terminal opened as Administrator. Reading pcap files and the tests need neither.
+- Tests: `.venv\Scripts\python.exe -m pytest`.
+
+## Layout
+- `nids/packet.py`: `PacketInfo`, the plain record the detectors read (no Scapy).
+- `nids/capture.py`: Scapy packet -> `PacketInfo`; live capture; pcap reading.
+- `nids/rules.py`: the detectors and their sliding-window helpers.
+- `nids/engine.py`: runs every detector on each packet.
+- `nids/alerts.py`: `Alert`, console output and the JSON-lines alert file.
+- `nids/config.py`: thresholds, optional `config.toml` (see `config.example.toml`).
+- `nids/demo.py`: the synthetic demo capture (one attack of each kind plus normal traffic).
+- `nids/cli.py`: `python -m nids interfaces | demo | live | read`.
+
+## Roadmap
+1. Setup (done 2026-12-26).
+2. Rule-based detector: port scan, SYN flood, ICMP flood, ARP spoofing (done 2026-12-26).
+3. ML: flow features + a model trained on a licensed public dataset (CIC-IDS2017, UNSW-NB15 or similar). The live flow builder must compute the same features as the dataset.
+4. Dashboard (Streamlit or Flask).

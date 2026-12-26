@@ -1,0 +1,27 @@
+# Copy this file to config.toml and change the numbers, then run with
+#   python -m nids live --config config.toml
+# Leave out any line to keep its default. config.toml is git-ignored.
+
+[port_scan]
+# One host probing this many different ports on another host ...
+threshold = 25
+# ... within this many seconds.
+window_seconds = 10
+# After an alert, stay quiet about the same pair of hosts for this long.
+cooldown_seconds = 60
+
+[syn_flood]
+# This many connection attempts (TCP SYN) to one IP and port ...
+threshold = 200
+window_seconds = 5
+cooldown_seconds = 60
+
+[icmp_flood]
+# This many pings (ICMP echo requests) to one IP ...
+threshold = 100
+window_seconds = 5
+cooldown_seconds = 60
+
+[arp_spoof]
+# After an alert, stay quiet about the same IP address for this long.
+cooldown_seconds = 60

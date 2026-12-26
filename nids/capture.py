@@ -1,0 +1,81 @@
+"""Reading packets with Scapy: live from a network interface, or from a pcap file.
+
+Live capture on Windows needs Npcap (https://npcap.com) and a terminal opened
+as Administrator. Reading pcap files needs neither.
+
+This module only listens. It never sends packets.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+
+from scapy.config import conf
+from scapy.layers.inet import ICMP, IP, TCP, UDP
+from scapy.layers.inet6 import ICMPv6EchoRequest, IPv6
+from scapy.layers.l2 import ARP
+from scapy.packet import Packet
+from scapy.utils import PcapReader
+
+from nids.packet import ICMP_ECHO_REQUEST_V6, PacketInfo
+
+
+def from_scapy(pkt: Packet) -> PacketInfo | None:
+    """Turn a Scapy packet into a PacketInfo, or None if it is not IP or ARP."""
+    ts = float(pkt.time)
+    length = len(pkt)
+
+    if ARP in pkt:
+        arp = pkt[ARP]
+        return PacketInfo(ts=ts, proto="arp", src_ip=arp.psrc, dst_ip=arp.pdst,
+                          arp_op=int(arp.op), src_mac=str(arp.hwsrc).lower(), length=length)
+
+    if IP in pkt:
+        ip, version = pkt[IP], 4
+    elif IPv6 in pkt:
+        ip, version = pkt[IPv6], 6
+    else:
+        return None
+
+    common = dict(ts=ts, src_ip=ip.src, dst_ip=ip.dst, ip_version=version, length=length)
+    # Note: Scapy decodes the copy of a TCP/UDP header inside an ICMP error
+    # message as TCPerror/UDPerror, which `TCP in pkt` does not match.
+    if TCP in pkt:
+        tcp = pkt[TCP]
+        return PacketInfo(proto="tcp", src_port=int(tcp.sport), dst_port=int(tcp.dport),
+                          tcp_flags=int(tcp.flags), **common)
+    if UDP in pkt:
+        udp = pkt[UDP]
+        return PacketInfo(proto="udp", src_port=int(udp.sport), dst_port=int(udp.dport), **common)
+    if version == 4 and ICMP in pkt:
+        return PacketInfo(proto="icmp", icmp_type=int(pkt[ICMP].type), **common)
+    if version == 6 and ICMPv6EchoRequest in pkt:
+        return PacketInfo(proto="icmp", icmp_type=ICMP_ECHO_REQUEST_V6, **common)
+    return PacketInfo(proto="other", **common)
+
+
+def read_pcap(path: str) -> Iterator[PacketInfo]:
+    """Yield the IP and ARP packets of a .pcap or .pcapng file, in file order."""
+    with PcapReader(path) as reader:
+        for pkt in reader:
+            info = from_scapy(pkt)
+            if info is not None:
+                yield info
+
+
+def sniff_live(handle: Callable[[PacketInfo], None], iface: str | None = None,
+               bpf_filter: str | None = None, count: int = 0) -> None:
+    """Capture packets until Ctrl+C (or `count` packets) and pass each to `handle`."""
+    from scapy.sendrecv import sniff
+
+    def on_packet(pkt: Packet) -> None:
+        info = from_scapy(pkt)
+        if info is not None:
+            handle(info)
+
+    sniff(iface=iface, filter=bpf_filter, prn=on_packet, store=False, count=count)
+
+
+def list_interfaces() -> str:
+    """A table of the network interfaces Scapy can see."""
+    return conf.ifaces.show(print_result=False)
