@@ -44,16 +44,31 @@ def from_scapy(pkt: Packet) -> PacketInfo | None:
     # message as TCPerror/UDPerror, which `TCP in pkt` does not match.
     if TCP in pkt:
         tcp = pkt[TCP]
+        header = int(tcp.dataofs) * 4 if tcp.dataofs is not None else 20
         return PacketInfo(proto="tcp", src_port=int(tcp.sport), dst_port=int(tcp.dport),
-                          tcp_flags=int(tcp.flags), **common)
+                          tcp_flags=int(tcp.flags),
+                          payload_len=_l4_payload(ip, version, tcp, header), **common)
     if UDP in pkt:
         udp = pkt[UDP]
-        return PacketInfo(proto="udp", src_port=int(udp.sport), dst_port=int(udp.dport), **common)
+        return PacketInfo(proto="udp", src_port=int(udp.sport), dst_port=int(udp.dport),
+                          payload_len=_l4_payload(ip, version, udp, 8), **common)
     if version == 4 and ICMP in pkt:
-        return PacketInfo(proto="icmp", icmp_type=int(pkt[ICMP].type), **common)
+        icmp = pkt[ICMP]
+        return PacketInfo(proto="icmp", icmp_type=int(icmp.type), icmp_code=int(icmp.code),
+                          **common)
     if version == 6 and ICMPv6EchoRequest in pkt:
-        return PacketInfo(proto="icmp", icmp_type=ICMP_ECHO_REQUEST_V6, **common)
+        return PacketInfo(proto="icmp", icmp_type=ICMP_ECHO_REQUEST_V6, icmp_code=0, **common)
     return PacketInfo(proto="other", **common)
+
+
+def _l4_payload(ip: Packet, version: int, l4: Packet, header_len: int) -> int:
+    """Bytes after the TCP/UDP header, without Ethernet padding."""
+    if version == 4 and ip.len is not None and ip.ihl is not None:
+        n = int(ip.len) - int(ip.ihl) * 4 - header_len
+    else:
+        # IPv6 frames are never short enough to be padded, so the layer's length is exact.
+        n = len(l4) - header_len
+    return max(0, n)
 
 
 def read_pcap(path: str) -> Iterator[PacketInfo]:

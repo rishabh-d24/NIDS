@@ -40,10 +40,12 @@ class RunningStats:
     _m2: float = 0.0
     min: float = math.inf
     max: float = -math.inf
+    total: float = 0.0
 
     def add(self, x: float) -> None:
         # Welford's method: numerically stable mean and variance in one pass.
         self.n += 1
+        self.total += x
         delta = x - self.mean
         self.mean += delta / self.n
         self._m2 += delta * (x - self.mean)
@@ -54,6 +56,15 @@ class RunningStats:
     def std(self) -> float:
         """Population standard deviation; 0 for fewer than two values."""
         return math.sqrt(self._m2 / self.n) if self.n > 1 else 0.0
+
+    @property
+    def sample_var(self) -> float:
+        """Sample variance (divides by n - 1); 0 for fewer than two values."""
+        return max(0.0, self._m2 / (self.n - 1)) if self.n > 1 else 0.0
+
+    @property
+    def sample_std(self) -> float:
+        return math.sqrt(self.sample_var)
 
     def summary(self) -> tuple[float, float, float, float]:
         """(min, max, mean, std), all 0 when there were no values."""
@@ -268,10 +279,11 @@ class FlowWriter:
     covers flows*.csv and data/).
     """
 
-    def __init__(self, path: str | Path):
+    def __init__(self, path: str | Path, columns: list[str] | None = None):
         self.path = Path(path)
         self.count = 0
-        header = ",".join(COLUMNS)
+        self.columns = list(columns or COLUMNS)
+        header = ",".join(self.columns)
         has_rows = self.path.exists() and self.path.stat().st_size > 0
         if has_rows:
             with self.path.open(encoding="utf-8", newline="") as f:
@@ -281,11 +293,12 @@ class FlowWriter:
                                  "choose a new file name")
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._file = self.path.open("a", encoding="utf-8", newline="")
-        self._writer = csv.DictWriter(self._file, fieldnames=COLUMNS)
+        self._writer = csv.DictWriter(self._file, fieldnames=self.columns)
         if not has_rows:
             self._writer.writeheader()
 
-    def write(self, flows: Iterable[Flow]) -> None:
+    def write(self, flows: Iterable) -> None:
+        """Write each flow's record(); any object with a record() method works."""
         for flow in flows:
             row = {k: round(v, 6) if isinstance(v, float) else v
                    for k, v in flow.record().items()}

@@ -9,16 +9,21 @@ from pathlib import Path
 from typing import TextIO
 
 
-def time_text(ts: float, timespec: str = "seconds") -> str:
-    """Unix time as ISO 8601 in the computer's time zone (UTC if that fails).
+def local_datetime(ts: float) -> datetime:
+    """Unix time in the computer's time zone (UTC if that fails).
 
     On Windows, converting times close to 1970 to local time can raise OSError.
     """
     utc = datetime.fromtimestamp(ts, tz=timezone.utc)
     try:
-        return utc.astimezone().isoformat(timespec=timespec)
+        return utc.astimezone()
     except (OSError, OverflowError, ValueError):
-        return utc.isoformat(timespec=timespec)
+        return utc
+
+
+def time_text(ts: float, timespec: str = "seconds") -> str:
+    """Unix time as ISO 8601 in the computer's time zone (UTC if that fails)."""
+    return local_datetime(ts).isoformat(timespec=timespec)
 
 
 @dataclass(frozen=True)

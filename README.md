@@ -66,7 +66,7 @@ Open PowerShell **as Administrator** in the project folder, then:
 - `--filter "tcp or arp"`: capture filter (BPF syntax), to look at less traffic
 - `--count 1000`: stop after 1000 packets
 - `--alerts my_alerts.jsonl`: where to write alerts (default `alerts.jsonl`); `--no-alerts` for no file
-- `--flows flows.csv`: also record every connection with its features (see below)
+- `--flows flows.csv`: also record every connection with its features (see below); add `--flow-format cic` for the CIC-IDS2017 features
 - `--config config.toml`: your own thresholds (copy `config.example.toml`)
 - `--quiet`: write alerts only to the file
 
@@ -107,6 +107,32 @@ fwd_bytes   : 400              bwd_bytes   : 920
 syn_count   : 2                fin_count   : 2
 ```
 
+### CIC-IDS2017 format (`--flow-format cic`)
+
+The machine-learning model will be trained on the corrected CIC-IDS2017 dataset, whose flows were made by a tool called CICFlowMeter. A model only works on our flows if every feature is computed the same way, so `--flow-format cic` (in `nids/cicflows.py`) follows that tool's rules instead of the ones above:
+
+- lengths are the TCP/UDP **payload** (0 for ICMP); times are in **microseconds**; standard deviations are the sample version (n − 1);
+- a flow ends when a packet comes more than **120 s after the flow started** (no idle timeout), or when a new SYN arrives after a reset or after both sides closed; a flow that starts with SYN+ACK is turned round so the client is the source;
+- flows with only **one packet are not written** (the dataset has none); the count is printed;
+- the columns have the dataset's names (`Flow Duration`, `Total Fwd Packet`, ...): 6 identity columns and 50 features.
+
+```powershell
+.venv\Scripts\python.exe -m nids read demo.pcap --no-alerts --flows flows_cic.csv --flow-format cic
+```
+
+On the demo capture this wrote 173 flows and left out 300 one-packet flows (the SYN-flood packets), run on 2026-12-26. The same HTTPS connection as above:
+
+```
+Src Port : 40000                 Dst Port : 443        Protocol : 6
+Flow Duration : 130000           (microseconds)
+Total Fwd Packet : 5             Total Bwd packets : 3
+Total Length of Fwd Packet : 200 Total Length of Bwd Packet : 800   (payload bytes)
+Flow Bytes/s : 7692.307692       Down/Up Ratio : 0.6
+SYN Flag Count : 2               FIN Flag Count : 2    ACK Flag Count : 7
+```
+
+A basic-format file and a CIC-format file cannot be mixed: writing one format into a file of the other is refused. The details and what was checked against the dataset are in [docs/DATASET_CICIDS2017.md](docs/DATASET_CICIDS2017.md).
+
 Flow files contain IP addresses; `flows*.csv` is git-ignored.
 
 ## How it works
@@ -121,6 +147,7 @@ nids/engine.py          passes each PacketInfo to every detector
 nids/alerts.py          console line + alerts.jsonl
 
 nids/flows.py           (with --flows) packets -> flows -> one CSV row per flow
+nids/cicflows.py        (with --flows --flow-format cic) the same, CIC-IDS2017 style
 ```
 
 - `nids/packet.py`: `PacketInfo` and the TCP flag constants. The detectors never touch Scapy, so they are easy to test.
@@ -134,7 +161,7 @@ nids/flows.py           (with --flows) packets -> flows -> one CSV row per flow
 .venv\Scripts\python.exe -m pytest
 ```
 
-54 tests (passing on 2026-12-26). They need no network and no Npcap.
+70 tests (passing on 2026-12-26). They need no network and no Npcap.
 
 ## Limitations
 
@@ -150,6 +177,7 @@ nids/flows.py           (with --flows) packets -> flows -> one CSV row per flow
 2. ~~Rule-based detector~~
 3. Machine learning (in progress):
    - ~~Flow builder and flow features (`--flows`)~~
+   - ~~CIC-IDS2017-compatible flows (`--flow-format cic`)~~
    - Train a model on a public dataset: the corrected CIC-IDS2017. The terms, the download and a feature-by-feature comparison with our flows are in [docs/DATASET_CICIDS2017.md](docs/DATASET_CICIDS2017.md). A model only works on live traffic if every feature means the same thing as in its training data.
    - Score flows live and raise ML alerts next to the rule alerts.
 4. Dashboard (Streamlit or Flask).

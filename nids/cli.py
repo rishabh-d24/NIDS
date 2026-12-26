@@ -45,6 +45,10 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--flows", metavar="FILE",
                        help="also write one CSV row per flow (connection) with its features; "
                             "appends if FILE exists")
+        p.add_argument("--flow-format", choices=["basic", "cic"], default="basic",
+                       help="'basic': this project's 30 features; 'cic': the CIC-IDS2017 "
+                            "features and column names, for the machine-learning model "
+                            "(default: basic)")
 
     live = sub.add_parser("live", help="watch live traffic (needs Npcap and Administrator)")
     live.add_argument("--iface", help="interface, e.g. 'Wi-Fi' or 'Ethernet', or a name from "
@@ -84,14 +88,22 @@ def main(argv: list[str] | None = None) -> int:
 
     engine = Engine.from_config(config)
     console = None if args.quiet else sys.stdout
-    flow_table = FlowTable() if args.flows else None
+    flow_table = None
+    flow_columns = None
+    if args.flows and args.flow_format == "cic":
+        from nids import cicflows
+        # Live: write flows that reached the timeout without waiting for their next packet.
+        flow_table = cicflows.CicFlowTable(sweep_every_s=5.0 if args.command == "live" else None)
+        flow_columns = cicflows.COLUMNS
+    elif args.flows:
+        flow_table = FlowTable()
 
     with ExitStack() as stack:
         sink = stack.enter_context(AlertSink(args.alerts or None, console=console))
         flow_writer = None
         if args.flows:
             try:
-                flow_writer = stack.enter_context(FlowWriter(args.flows))
+                flow_writer = stack.enter_context(FlowWriter(args.flows, columns=flow_columns))
             except (OSError, ValueError) as e:
                 print(f"Flows file error: {e}", file=sys.stderr)
                 return 2
@@ -132,4 +144,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Alerts file: {args.alerts}")
     if flow_writer is not None:
         print(f"Flows written: {flow_writer.count} to {args.flows}")
+        skipped = getattr(flow_table, "skipped_single", 0)
+        if skipped:
+            print(f"One-packet flows not written (as in CIC-IDS2017): {skipped}")
     return 0

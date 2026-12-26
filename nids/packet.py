@@ -39,6 +39,18 @@ class PacketInfo:
     # Bytes of the IP packet (IP header + everything after it), so the number is
     # the same on Wi-Fi and Ethernet. For ARP: the whole frame.
     length: int = 0
+    # Bytes after the TCP or UDP header (0 for ICMP and other protocols); the
+    # packet length CICFlowMeter uses. Ethernet padding is not counted.
+    payload_len: int = 0
+    icmp_code: int | None = None
+
+    @property
+    def has_syn(self) -> bool:
+        return self.proto == "tcp" and bool(self.tcp_flags & SYN)
+
+    @property
+    def has_ack(self) -> bool:
+        return self.proto == "tcp" and bool(self.tcp_flags & ACK)
 
     @property
     def is_tcp_probe(self) -> bool:

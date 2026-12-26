@@ -61,26 +61,35 @@ To check a copy later, the SHA-256 of `data/raw/CICIDS2017_improved.zip` must ma
 
 ## Matching our features to CICFlowMeter's
 
-A model trained on these CSVs only works on our live flows if each feature means the same thing. From the fixed CICFlowMeter source (source 6), here is how its features are defined and what `nids/flows.py` does today:
+A model trained on these CSVs only works on our live flows if each feature means the same thing. From the fixed CICFlowMeter source (source 6), here is how its features are defined, what the basic mode (`nids/flows.py`) does, and what the CIC mode (`nids/cicflows.py`, `--flow-format cic`, written 2026-12-26) does:
 
-| Topic | Fixed CICFlowMeter | `nids/flows.py` now | Plan |
+| Topic | Fixed CICFlowMeter | Basic mode (`flows.py`) | CIC mode (`cicflows.py`) |
 |---|---|---|---|
-| Packet length | TCP/UDP **payload** bytes; 0 for ICMP | IP packet bytes | add payload length and compute CIC-style features from it |
-| Time units | duration and gaps in **microseconds** | seconds | convert (× 1,000,000) |
-| Standard deviation | Apache Commons Math `SummaryStatistics`; **sample (n−1), confirmed in the data** | population (n) | compute the sample version for CIC features |
-| Direction | first packet's source; a flow starting with SYN+ACK is swapped | first packet's source | add the SYN+ACK swap |
-| Flow end | 120 s from the flow's start; no idle timeout; after RST, or after both FINs plus an ACK, the flow ends at the next SYN on the same ports (or at 120 s, or end of file) | 60 s idle, 300 s total, RST ends at once, FIN + 2 s | add a "CIC" mode with these rules |
-| Flow Bytes/s, Packets/s | payload bytes and packets ÷ seconds. The current source writes −1 when duration is 0, but the 5 duration-0 rows in the data have non-numeric rates (the 3 on Monday are **`inf`**), so the data was made with another version of the tool (which version: UNVERIFIED) | IP bytes; 0 when duration is 0 | match in CIC mode; drop those 5 rows from training |
-| Flows written | (seen in the data) **only flows with 2 or more packets** | every flow | skip 1-packet flows in CIC mode |
-| Down/Up Ratio | backward ÷ forward packet counts (0 if no forward packets) | same | — |
-| Flag counts | every packet, both directions | same | — |
-| ICMP | produces flows, ports 0 | produces flows, no ports | ports 0 in CIC mode |
+| Packet length | TCP/UDP **payload** bytes; 0 for ICMP | IP packet bytes | payload bytes (`PacketInfo.payload_len`: IPv4 total length − IP header − TCP/UDP header, so Ethernet padding is not counted) |
+| Time units | duration and gaps in **microseconds** | seconds | microseconds |
+| Standard deviation | Apache Commons Math `SummaryStatistics`; **sample (n−1), confirmed in the data** | population (n) | sample (n−1); `Packet Length Variance` too |
+| Direction | first packet's source; a flow starting with SYN+ACK is swapped; later packets are forward if their source IP equals the flow's | first packet's source | same as the tool |
+| Flow end | 120 s from the flow's start; no idle timeout; after RST, or after both FINs plus an ACK, the flow ends at the next SYN on the same ports (or at 120 s, or end of file) | 60 s idle, 300 s total, RST ends at once, FIN + 2 s | same as the tool (details below) |
+| Flow Bytes/s, Packets/s | payload bytes and packets ÷ seconds. The current source writes −1 when duration is 0, but the 5 duration-0 rows in the data have non-numeric rates (the 3 on Monday are **`inf`**), so the data was made with another version of the tool (which version: UNVERIFIED) | IP bytes; 0 when duration is 0 | payload bytes; `inf` when duration is 0. Drop those rows from training |
+| Flows written | (seen in the data) **only flows with 2 or more packets** | every flow | only 2 or more packets; the number left out is printed |
+| Down/Up Ratio | backward ÷ forward packet counts (0 if no forward packets) | same | same |
+| Flag counts | every packet, both directions | same | same, plus Fwd/Bwd PSH, URG and RST counts |
+| ICMP | produces flows, ports 0; a new flow when both type and code change | produces flows, no ports | ports 0; the same type-and-code rule |
+| IPv6 | read only if the tool is set to (default IPv4 only) | IPv4 and IPv6 | IPv4 and IPv6 (the dataset's IPv6 content is not checked) |
 
-Features we can then compute the same way (planned list): Flow Duration, Total Fwd/Bwd Packets, Total Length of Fwd/Bwd Packets, Fwd/Bwd Packet Length Max/Min/Mean/Std, Packet Length Min/Max/Mean/Std, Flow Bytes/s, Flow Packets/s, Fwd/Bwd Packets/s, Flow IAT Mean/Std/Max/Min, Fwd/Bwd IAT Total/Mean/Std/Max/Min, FIN/SYN/RST/PSH/ACK/URG Flag Counts, Down/Up Ratio.
+The 50 CIC-mode features use the dataset's column names: Flow Duration; Total Fwd Packet, Total Bwd packets; Total Length of Fwd/Bwd Packet; Fwd/Bwd Packet Length Max/Min/Mean/Std; Flow Bytes/s, Flow Packets/s; Flow IAT Mean/Std/Max/Min; Fwd/Bwd IAT Total/Mean/Std/Max/Min; Fwd/Bwd PSH, URG and RST Flags; Fwd/Bwd Packets/s; Packet Length Min/Max/Mean/Std/Variance; FIN/SYN/RST/PSH/ACK/URG Flag Count; Down/Up Ratio; Average Packet Size. The CSV also has 6 identity columns (Src IP, Src Port, Dst IP, Dst Port, Protocol, Timestamp) that are never model inputs. Our Timestamp is written as `YYYY-MM-DD HH:MM:SS.ffffff` in local time; the dataset's format was not compared.
+
+**Flow-end rules in detail** (from `FlowGenerator.addPacket` in source 6, read again on 2026-12-26; `CicFlowTable.process` follows it branch by branch):
+- A packet ends the current flow if it comes more than 120 s after the flow's **first** packet, or if it has SYN and the flow is "ready to end". The ending packet is not added to the old flow; it starts the next one.
+- The next flow takes its source and destination from the new packet (SYN+ACK turned round) when the old flow was ready to end, when it is UDP and the gap since its last packet is over 120 s, or when the protocol is neither TCP nor UDP. Otherwise (a plain timeout) it keeps the old flow's source and destination.
+- A FIN is added to the flow; the state goes to "first FIN", then to "second FIN" once both directions have sent a FIN. A RST is added and makes the flow "ready to end". An ACK after "second FIN" makes it ready to end. Packets after that which carry no SYN still join the same flow.
+- Live capture only: so that flows do not wait for their next packet, flows older than 120 s are written every few seconds, and their direction is remembered (10 min) for when the connection continues. The values are those the tool would write; only the moment of writing differs.
+
+Not reproduced: the tool's end-of-file dump writes flows with 1 packet and its timeout path has no packet-count check, yet the data has no 1-packet flows; we follow the data. Which tool version made the data: UNVERIFIED.
 
 Left out on purpose:
 - IP addresses, ports, Flow ID and timestamp. They describe the 2017 test network, not attack behaviour, and a model would learn shortcuts from them.
-- Features we do not compute yet: header lengths, bulk, subflow, active/idle, TCP window, segment sizes and retransmissions. Some can be added later.
+- Features we do not compute yet: header lengths, bulk, subflow, active/idle, TCP window, segment sizes, CWR/ECE counts, ICMP code/type columns, `Total TCP Flow Time` and retransmissions. Some can be added later.
 
 NOT RUN: running our flow builder and the fixed CICFlowMeter on the same capture file to check that the numbers agree. Until then, "same definition" means "implemented from the source code and the checks below".
 
@@ -99,6 +108,14 @@ Measured with throw-away scripts that print only totals (no rows).
 - `Down/Up Ratio` = backward ÷ forward packets in all rows.
 - `Packet Length Mean` = total payload bytes ÷ packets in all rows, so "packet length" means payload.
 - `Fwd IAT Total` = `Fwd IAT Mean` × (forward packets − 1) in all 309,838 rows with 2 or more forward packets.
+
+**More definitions, checked on all 322,078 Tuesday rows (2026-12-26, before writing the CIC mode):**
+- `Fwd Packets/s` = forward packets ÷ seconds in every row with a duration above 0.
+- `Packet Length Variance` = `Packet Length Std`² in every row; `Average Packet Size` = `Packet Length Mean` = payload bytes ÷ packets in every row.
+- `Packet Length Max` = the larger of the forward and backward maxima in every row; `Packet Length Min` = the smaller of the two minima in all but 1 of the 317,658 rows that have backward packets (that one row: cause UNVERIFIED).
+- `Bwd Packet Length Min` is 0 in all 4,420 rows without backward packets.
+- `Flow IAT Max` ≤ `Flow Duration` in every row with a duration above 0.
+- Payload, not padding: `Fwd Packet Length Min` is 0 in 120,855 of the 121,841 TCP flows (the empty handshake packets), and the most common UDP values are 32–48 bytes. Ethernet padding would have given small non-zero values for empty TCP packets.
 
 **Flow sizes (all days).** No flow has fewer than 2 packets: there are 492,590 two-packet flows and no one-packet flows.
 

@@ -38,6 +38,52 @@ def test_tcp():
 def test_ipv6_length_is_header_plus_payload():
     info = from_scapy(captured(ETH / IPv6(src="fe80::1", dst="fe80::2") / UDP() / Raw(b"x" * 10)))
     assert info.length == 40 + 8 + 10
+    assert info.payload_len == 10
+
+
+def test_payload_length_ignores_headers_options_and_padding():
+    from scapy.packet import Padding
+
+    padded = from_scapy(captured(ETH / IP(src="10.0.0.1", dst="10.0.0.2") / TCP(flags="A")
+                                 / Padding(b"\x00" * 6)))
+    assert (padded.length, padded.payload_len) == (40, 0)
+    with_options = from_scapy(captured(
+        ETH / IP(src="10.0.0.1", dst="10.0.0.2")
+        / TCP(flags="PA", options=[("NOP", None), ("NOP", None), ("Timestamp", (1, 2))])
+        / Raw(b"abc")))
+    assert with_options.payload_len == 3
+    udp = from_scapy(captured(ETH / IP(src="10.0.0.1", dst="10.0.0.2") / UDP() / Raw(b"x" * 10)))
+    assert udp.payload_len == 10
+    tcp6 = from_scapy(captured(ETH / IPv6(src="fe80::1", dst="fe80::2") / TCP() / Raw(b"hello")))
+    assert tcp6.payload_len == 5
+    ping = from_scapy(captured(ETH / IP(src="10.0.0.1", dst="10.0.0.2") / ICMP(type=3, code=1)))
+    assert (ping.payload_len, ping.icmp_code) == (0, 1)
+
+
+def test_cli_cic_flow_format_on_the_demo(tmp_path, capsys):
+    import csv
+
+    from nids.cicflows import COLUMNS as CIC_COLUMNS
+
+    pcap = tmp_path / "demo.pcap"
+    flows_file = tmp_path / "flows_cic.csv"
+    write_demo_pcap(str(pcap))
+    assert main(["read", str(pcap), "--no-alerts", "--quiet", "--flows", str(flows_file),
+                 "--flow-format", "cic"]) == 0
+    with flows_file.open(encoding="utf-8", newline="") as f:
+        reader = csv.DictReader(f)
+        rows = list(reader)
+    assert reader.fieldnames == CIC_COLUMNS
+    # 40 DNS + 30 HTTPS + 2 ping conversations + 1 QUIC + 100 scan probes; the
+    # 300 flood SYNs are one-packet flows and are not written.
+    assert len(rows) == 173
+    out = capsys.readouterr().out
+    assert "One-packet flows not written (as in CIC-IDS2017): 300" in out
+    # Writing CIC rows into a basic-format file is refused.
+    basic = tmp_path / "flows_basic.csv"
+    assert main(["read", str(pcap), "--no-alerts", "--quiet", "--flows", str(basic)]) == 0
+    assert main(["read", str(pcap), "--no-alerts", "--quiet", "--flows", str(basic),
+                 "--flow-format", "cic"]) == 2
 
 
 def test_udp():
