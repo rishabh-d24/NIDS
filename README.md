@@ -66,7 +66,7 @@ Open PowerShell **as Administrator** in the project folder, then:
 `--iface` takes the Windows name of the connection (usually `Wi-Fi` or `Ethernet`) or the adapter name shown by `interfaces`. Without `--iface`, Scapy picks the interface of your default route. Press Ctrl+C to stop; the program then prints a summary. Useful options:
 
 - `--filter "tcp or arp"`: capture filter (BPF syntax), to look at less traffic
-- `--count 1000`: stop after 1000 packets
+- `--count 1000`: stop after 1000 packets; `--duration 300`: stop after 300 seconds
 - `--alerts my_alerts.jsonl`: where to write alerts (default `alerts.jsonl`); `--no-alerts` for no file
 - `--flows flows.csv`: also record every connection with its features (see below); add `--flow-format cic` for the CIC-IDS2017 features
 - `--config config.toml`: your own thresholds (copy `config.example.toml`)
@@ -216,7 +216,7 @@ nids/ml.py              (with --ml) finished CIC flows -> model -> ml_flow alert
 .venv\Scripts\python.exe -m pytest
 ```
 
-94 tests (passing on 2026-12-26). They need no network and no Npcap.
+96 tests (passing on 2026-12-26). They need no network and no Npcap.
 
 ## Limitations
 

@@ -183,3 +183,34 @@ def test_cli_read_missing_or_bad_file(tmp_path):
     bad = tmp_path / "bad.pcap"
     bad.write_bytes(b"this is not a capture file")
     assert main(["read", str(bad), "--alerts", ""]) == 2
+
+
+def test_live_path_with_a_stand_in_for_scapy_sniff(tmp_path, monkeypatch, capsys):
+    """The live command, fed the demo packets instead of a network card (no Npcap needed)."""
+    import scapy.sendrecv
+    from scapy.utils import rdpcap
+
+    pcap = tmp_path / "demo.pcap"
+    write_demo_pcap(str(pcap))
+    packets = rdpcap(str(pcap))
+    seen = {}
+
+    def fake_sniff(**kwargs):
+        seen.update(kwargs)
+        for pkt in packets:
+            kwargs["prn"](pkt)
+
+    monkeypatch.setattr(scapy.sendrecv, "sniff", fake_sniff)
+    flows = tmp_path / "flows_live.csv"
+    assert main(["live", "--duration", "2.5", "--no-alerts", "--quiet", "--flows", str(flows),
+                 "--flow-format", "cic"]) == 0
+    assert seen["timeout"] == 2.5 and seen["store"] is False
+    out = capsys.readouterr().out
+    assert "Alerts: 4" in out and "Flows written: 173" in out
+
+
+def test_live_duration_must_be_positive():
+    import pytest
+
+    with pytest.raises(SystemExit):
+        main(["live", "--duration", "0"])

@@ -30,6 +30,16 @@ def _threshold(text: str) -> float:
     return value
 
 
+def _positive_seconds(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a number: {text!r}") from None
+    if value <= 0:
+        raise argparse.ArgumentTypeError("must be more than 0")
+    return value
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m nids",
@@ -77,6 +87,8 @@ def build_parser() -> argparse.ArgumentParser:
                       help="capture filter in BPF syntax, e.g. 'tcp or arp'")
     live.add_argument("--count", type=int, default=0,
                       help="stop after this many packets (default: run until Ctrl+C)")
+    live.add_argument("--duration", type=_positive_seconds, metavar="SECONDS",
+                      help="stop after this many seconds (default: run until Ctrl+C)")
     add_common(live)
 
     read = sub.add_parser("read", help="analyse a saved .pcap or .pcapng file")
@@ -186,7 +198,8 @@ def main(argv: list[str] | None = None) -> int:
             from nids.capture import sniff_live
             print("Watching traffic. Press Ctrl+C to stop.", flush=True)
             try:
-                sniff_live(handle, iface=args.iface, bpf_filter=args.bpf_filter, count=args.count)
+                sniff_live(handle, iface=args.iface, bpf_filter=args.bpf_filter, count=args.count,
+                           duration=args.duration)
             except KeyboardInterrupt:
                 pass
             except Exception as e:  # Scapy raises several types when capture is impossible

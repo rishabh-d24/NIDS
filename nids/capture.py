@@ -81,8 +81,9 @@ def read_pcap(path: str) -> Iterator[PacketInfo]:
 
 
 def sniff_live(handle: Callable[[PacketInfo], None], iface: str | None = None,
-               bpf_filter: str | None = None, count: int = 0) -> None:
-    """Capture packets until Ctrl+C (or `count` packets) and pass each to `handle`."""
+               bpf_filter: str | None = None, count: int = 0,
+               duration: float | None = None) -> None:
+    """Capture packets until Ctrl+C, `count` packets or `duration` seconds; pass each to `handle`."""
     from scapy.sendrecv import sniff
 
     def on_packet(pkt: Packet) -> None:
@@ -90,7 +91,8 @@ def sniff_live(handle: Callable[[PacketInfo], None], iface: str | None = None,
         if info is not None:
             handle(info)
 
-    sniff(iface=iface, filter=bpf_filter, prn=on_packet, store=False, count=count)
+    sniff(iface=iface, filter=bpf_filter, prn=on_packet, store=False, count=count,
+          timeout=duration)
 
 
 def list_interfaces() -> str:
