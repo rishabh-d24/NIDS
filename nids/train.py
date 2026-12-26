@@ -1,4 +1,4 @@
-﻿"""Train the flow classifier on the corrected CIC-IDS2017 (see docs/TRAINING_PLAN.md).
+"""Train the flow classifier on the corrected CIC-IDS2017 (see docs/TRAINING_PLAN.md).
 
     python -m nids train --data data/cicids2017_improved
 
@@ -324,6 +324,97 @@ def report_markdown(run: dict) -> str:
     return "\n".join(lines)
 
 
+# --- threshold description (docs/LIVE_SCORING.md) -------------------------
+
+THRESHOLDS = (0.5, 0.7, 0.9, 0.95, 0.99)
+
+
+def threshold_table(y_true: np.ndarray, attack_p: np.ndarray,
+                    thresholds=THRESHOLDS) -> list[dict]:
+    """Recall and false alarms when 'attack probability >= t' flags a flow."""
+    is_attack = y_true != BENIGN
+    classes = sorted(set(y_true[is_attack].tolist()))
+    rows = []
+    for t in thresholds:
+        flagged = attack_p >= t
+        rows.append({
+            "threshold": t,
+            "attack_recall": float(flagged[is_attack].mean()) if is_attack.any() else 0.0,
+            "false_alarms": int((flagged & ~is_attack).sum()),
+            "false_alarm_rate": float(flagged[~is_attack].mean()) if (~is_attack).any() else 0.0,
+            "recall_by_class": {c: float(flagged[y_true == c].mean()) for c in classes},
+            "test_flows_by_class": {c: int((y_true == c).sum()) for c in classes},
+        })
+    return rows
+
+
+def describe_thresholds(data_dir: Path, model_path: Path, out_md: Path | None) -> int:
+    from nids.ml import ModelError, load_model
+
+    try:
+        bundle = load_model(model_path)
+    except ModelError as e:
+        print(f"Model error: {e}", file=sys.stderr)
+        return 2
+    if bundle.get("split") != "time":
+        print(f"{model_path} is not a time-split model.", file=sys.stderr)
+        return 2
+    X, labels, days, start_ns, ids, facts = load_dataset(data_dir)
+    test = time_split(labels, days, start_ns, ids)
+    model = bundle["model"]
+    proba = model.predict_proba(X[test])
+    classes = [str(c) for c in model.classes_]
+    attack_p = 1.0 - proba[:, classes.index(BENIGN)]
+    y = labels[test]
+    argmax_false_alarms = int(((np.asarray(classes)[proba.argmax(1)] != BENIGN)
+                               & (y == BENIGN)).sum())
+    rows = threshold_table(y, attack_p)
+    for r in rows:
+        print(f"  threshold {r['threshold']:<4}: attack recall {r['attack_recall']:.4f}, "
+              f"false alarms {r['false_alarms']:,} ({100 * r['false_alarm_rate']:.2f} %)")
+    if out_md is not None:
+        out_md.write_text(threshold_markdown(rows, bundle.get("run_id"), int(test.sum()),
+                                             argmax_false_alarms), encoding="utf-8", newline="\n")
+        print(f"Threshold page: {out_md}")
+    return 0
+
+
+def threshold_markdown(rows: list[dict], run_id, test_flows: int, argmax_false_alarms: int) -> str:
+    classes = list(rows[0]["recall_by_class"])
+    lines = [
+        "# Threshold effects (descriptive only)",
+        "",
+        f"Written by `python -m nids train --describe-thresholds` for the time-split model of "
+        f"run `{run_id}`, on that split's {test_flows:,} test flows. **This test set was already "
+        "used in run 2, so these numbers are descriptive:** the default threshold of 0.9 was "
+        "fixed in [LIVE_SCORING.md](LIVE_SCORING.md) before they were computed, and it is not "
+        "changed because of them. They show what a different `--ml-threshold` would have done "
+        "on the 2017 test network; only your own traffic can show the false alarms on your "
+        "network.",
+        "",
+        "A flow is flagged when its attack probability (1 − probability of BENIGN) is at least "
+        "the threshold. Reproduction check: with the run's own rule (most likely class), the "
+        f"saved model gives {argmax_false_alarms:,} false alarms on this test set.",
+        "",
+        "| Threshold | Attacks flagged (recall) | False alarms | False-alarm rate |",
+        "|---:|---:|---:|---:|",
+    ]
+    for r in rows:
+        lines.append(f"| {r['threshold']:g} | {r['attack_recall']:.4f} | {r['false_alarms']:,} | "
+                     f"{100 * r['false_alarm_rate']:.2f} % |")
+    lines += ["", "## Recall by attack type", "",
+              "| Attack type | Test flows | " + " | ".join(f"t = {r['threshold']:g}" for r in rows)
+              + " |",
+              "|---|---:|" + "---:|" * len(rows)]
+    for c in classes:
+        n = rows[0]["test_flows_by_class"][c]
+        note = " (too few to measure)" if n < FEW_TEST_FLOWS else ""
+        lines.append(f"| {c}{note} | {n:,} | "
+                     + " | ".join(f"{r['recall_by_class'][c]:.4f}" for r in rows) + " |")
+    lines.append("")
+    return "\n".join(lines)
+
+
 # --- command line ---------------------------------------------------------
 
 def build_parser() -> argparse.ArgumentParser:
@@ -340,6 +431,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-rows", type=int, help="read only this many rows per day (testing)")
     p.add_argument("--max-iter", type=int, help="override max_iter (testing)")
     p.add_argument("--seed", type=int, default=SEED)
+    p.add_argument("--describe-thresholds", metavar="MODEL",
+                   help="instead of training: describe the effect of the ML threshold for a "
+                        "time-split model on that split's (already used) test set, written to "
+                        "docs/ML_THRESHOLDS.md ('--report' sets another file)")
     return p
 
 
@@ -351,6 +446,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Missing dataset files in {data_dir}: {', '.join(d + '.csv' for d in missing)}. "
               "See docs/DATASET_CICIDS2017.md for the download.", file=sys.stderr)
         return 2
+    if args.describe_thresholds:
+        report = args.report if args.report != "docs/ML_RESULTS.md" else "docs/ML_THRESHOLDS.md"
+        return describe_thresholds(data_dir, Path(args.describe_thresholds),
+                                   Path(report) if report else None)
     is_test_run = bool(args.max_rows or args.max_iter or args.keep_hulk or args.seed != SEED)
     overrides = {"max_iter": args.max_iter} if args.max_iter else {}
 

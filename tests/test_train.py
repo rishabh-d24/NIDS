@@ -156,6 +156,29 @@ def test_report_marks_a_split_that_was_not_run(dataset, tmp_path):
     assert "NOT RUN" in report.read_text(encoding="utf-8")
 
 
+def test_threshold_table_matches_a_hand_calculation():
+    y = np.array(["BENIGN", "BENIGN", "BENIGN", "BENIGN", "A", "A", "B"])
+    p = np.array([0.95, 0.60, 0.10, 0.00, 0.99, 0.80, 0.50])
+    rows = {r["threshold"]: r for r in train.threshold_table(y, p, thresholds=(0.5, 0.9))}
+    assert rows[0.5]["attack_recall"] == pytest.approx(1.0)
+    assert (rows[0.5]["false_alarms"], rows[0.5]["false_alarm_rate"]) == (2, 0.5)
+    assert rows[0.9]["attack_recall"] == pytest.approx(1 / 3)
+    assert rows[0.9]["false_alarms"] == 1
+    assert rows[0.9]["recall_by_class"] == {"A": 0.5, "B": 0.0}
+
+
+def test_describe_thresholds_writes_its_page(dataset, tmp_path):
+    out = tmp_path / "m"
+    train.main(["--data", str(dataset), "--out", str(out), "--report", "", "--split", "time"])
+    page = tmp_path / "ML_THRESHOLDS.md"
+    assert train.main(["--data", str(dataset), "--describe-thresholds",
+                       str(out / "cicids2017_hgb_time.joblib"), "--report", str(page)]) == 0
+    text = page.read_text(encoding="utf-8")
+    assert "descriptive" in text and "| 0.9 |" in text and "Reproduction check" in text
+    assert train.main(["--data", str(dataset), "--describe-thresholds",
+                       str(out / "missing.joblib"), "--report", str(page)]) == 2
+
+
 def test_missing_dataset_files(tmp_path, capsys):
     assert train.main(["--data", str(tmp_path)]) == 2
     assert "monday.csv" in capsys.readouterr().err

@@ -20,6 +20,16 @@ NPCAP_HELP = (
 )
 
 
+def _threshold(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a number: {text!r}") from None
+    if not 0 < value <= 1:
+        raise argparse.ArgumentTypeError("must be above 0 and at most 1")
+    return value
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m nids",
@@ -49,6 +59,16 @@ def build_parser() -> argparse.ArgumentParser:
                        help="'basic': this project's 30 features; 'cic': the CIC-IDS2017 "
                             "features and column names, for the machine-learning model "
                             "(default: basic)")
+        p.add_argument("--ml", action="store_true",
+                       help="also score every flow with the trained model and raise ml_flow "
+                            "alerts (train it first: python -m nids train)")
+        p.add_argument("--model", metavar="FILE",
+                       help="model file to use with --ml (default: "
+                            "models/cicids2017_hgb_time.joblib); implies --ml. Only load "
+                            "files you made yourself")
+        p.add_argument("--ml-threshold", type=_threshold, metavar="P",
+                       help="flag a flow when the model's attack probability is at least P "
+                            "(0 < P <= 1; default 0.9); implies --ml")
 
     live = sub.add_parser("live", help="watch live traffic (needs Npcap and Administrator)")
     live.add_argument("--iface", help="interface, e.g. 'Wi-Fi' or 'Ethernet', or a name from "
@@ -95,15 +115,38 @@ def main(argv: list[str] | None = None) -> int:
 
     engine = Engine.from_config(config)
     console = None if args.quiet else sys.stdout
+    live = args.command == "live"
+    # Live: end flows that reached the 120 s timeout without waiting for their next packet.
+    sweep = 5.0 if live else None
     flow_table = None
     flow_columns = None
     if args.flows and args.flow_format == "cic":
         from nids import cicflows
-        # Live: write flows that reached the timeout without waiting for their next packet.
-        flow_table = cicflows.CicFlowTable(sweep_every_s=5.0 if args.command == "live" else None)
+        flow_table = cicflows.CicFlowTable(sweep_every_s=sweep)
         flow_columns = cicflows.COLUMNS
     elif args.flows:
         flow_table = FlowTable()
+
+    ml = None
+    ml_table = None  # the CIC flow table whose flows go to the model
+    if args.ml or args.model or args.ml_threshold:
+        from nids import cicflows, ml as ml_module
+        try:
+            bundle = ml_module.load_model(args.model or ml_module.DEFAULT_MODEL)
+        except ml_module.ModelError as e:
+            print(f"Model error: {e}", file=sys.stderr)
+            return 2
+        for warning in bundle["warnings"]:
+            print(f"Warning: {warning}", file=sys.stderr)
+        ml = ml_module.MlDetector(bundle, threshold=args.ml_threshold or ml_module.DEFAULT_THRESHOLD,
+                                  batch_size=1 if live else ml_module.READ_BATCH)
+        ml_table = flow_table if args.flow_format == "cic" and flow_table is not None \
+            else cicflows.CicFlowTable(sweep_every_s=sweep)
+
+    # Each flow table once (with --flows --flow-format cic, the model reads the same table).
+    tables = [t for t in (flow_table, ml_table) if t is not None]
+    if ml_table is not None and ml_table is flow_table:
+        tables = [flow_table]
 
     with ExitStack() as stack:
         sink = stack.enter_context(AlertSink(args.alerts or None, console=console))
@@ -115,11 +158,18 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Flows file error: {e}", file=sys.stderr)
                 return 2
 
+        def finished_flows(flows, table) -> None:
+            if table is flow_table:
+                flow_writer.write(flows)
+            if table is ml_table:
+                for alert in ml.add(flows):
+                    sink.emit(alert)
+
         def handle(info) -> None:
             for alert in engine.process(info):
                 sink.emit(alert)
-            if flow_table is not None:
-                flow_writer.write(flow_table.process(info))
+            for table in tables:
+                finished_flows(table.process(info), table)
 
         if args.command == "read":
             from scapy.error import Scapy_Exception
@@ -143,10 +193,15 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{NPCAP_HELP}\n\nError from Scapy: {e}", file=sys.stderr)
                 return 2
 
-        if flow_table is not None:
-            flow_writer.write(flow_table.flush_all())
+        for table in tables:
+            finished_flows(table.flush_all(), table)
+        if ml is not None:
+            for alert in ml.flush():
+                sink.emit(alert)
 
     print(engine.summary())
+    if ml is not None:
+        print(ml.summary())
     if args.alerts:
         print(f"Alerts file: {args.alerts}")
     if flow_writer is not None:
