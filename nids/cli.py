@@ -1,4 +1,4 @@
-"""Command line: python -m nids interfaces | live | read FILE"""
+"""Command line: python -m nids interfaces | demo | live | read FILE | train"""
 
 from __future__ import annotations
 
@@ -62,10 +62,17 @@ def build_parser() -> argparse.ArgumentParser:
     read = sub.add_parser("read", help="analyse a saved .pcap or .pcapng file")
     read.add_argument("file", help="path to the capture file")
     add_common(read)
+
+    sub.add_parser("train", add_help=False,
+                   help="train the flow classifier on CIC-IDS2017 (see 'train --help')")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ["train"]:
+        from nids.train import main as train_main  # needs pandas and scikit-learn
+        return train_main(argv[1:])
     args = build_parser().parse_args(argv)
 
     if args.command == "interfaces":
