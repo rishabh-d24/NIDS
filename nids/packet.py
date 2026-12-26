@@ -36,6 +36,8 @@ class PacketInfo:
     arp_op: int | None = None
     src_mac: str | None = None  # filled for ARP: the sender's hardware address
     ip_version: int | None = None
+    # Bytes of the IP packet (IP header + everything after it), so the number is
+    # the same on Wi-Fi and Ethernet. For ARP: the whole frame.
     length: int = 0
 
     @property

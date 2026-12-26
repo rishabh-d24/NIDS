@@ -2,7 +2,7 @@
 
 A learning project: a Python program that watches the network traffic of your own laptop and raises alerts for a few common attacks. It reads live traffic (with Npcap on Windows) or saved capture files (`.pcap`, `.pcapng`).
 
-**Status:** rule-based detection works (steps 1–2 of the roadmap below). Machine learning and a dashboard are not built yet.
+**Status:** rule-based detection works (steps 1–2 of the roadmap below), and it can record every connection with 30 features, the input for machine learning (step 3, in progress). No model is trained yet, and there is no dashboard yet.
 
 > **Use it only on your own laptop and network.** Capturing other people's traffic, or scanning machines that are not yours, can be illegal. To test it, attack only a machine you control (for example a virtual machine scanning your own laptop).
 
@@ -65,7 +65,8 @@ Open PowerShell **as Administrator** in the project folder, then:
 
 - `--filter "tcp or arp"`: capture filter (BPF syntax), to look at less traffic
 - `--count 1000`: stop after 1000 packets
-- `--alerts my_alerts.jsonl`: where to write alerts (default `alerts.jsonl`; `--alerts ""` for none)
+- `--alerts my_alerts.jsonl`: where to write alerts (default `alerts.jsonl`); `--no-alerts` for no file
+- `--flows flows.csv`: also record every connection with its features (see below)
 - `--config config.toml`: your own thresholds (copy `config.example.toml`)
 - `--quiet`: write alerts only to the file
 
@@ -79,6 +80,35 @@ One JSON object per line, easy to load in Python or pandas:
 {"time": "2026-01-01T05:30:20+05:30", "ts": 1767225620.48, "rule": "port_scan", "severity": "medium", "message": "10.0.0.66 probed 25 different ports on 10.0.0.10 within 10 s", "src_ip": "10.0.0.66", "dst_ip": "10.0.0.10", "details": {"distinct_ports": 25, "window_seconds": 10.0}}
 ```
 
+## Flows (input for machine learning)
+
+`--flows FILE` (with `read` or `live`) groups packets into **flows**: all packets of one conversation between two endpoints (IP + port, one protocol), in both directions. The host that sent the first packet is the source; its packets are "forward", the replies "backward". Each flow becomes one CSV row with 30 features:
+
+- size: `duration`, packets and bytes in each direction, packet-length min/max/mean/std in each direction
+- timing: gaps between packets (`flow_iat_*`, `fwd_iat_*`, `bwd_iat_*`), `bytes_per_s`, `packets_per_s`
+- shape: `down_up_ratio` (backward / forward packets), TCP flag counts (`syn_count` ... `urg_count`)
+
+Lengths count the IP packet (IP header and everything after it), so Wi-Fi and Ethernet captures give the same numbers. A flow ends after 60 s without packets, after 300 s in total (long downloads are cut into pieces), on a TCP reset, after both sides have closed the connection (FIN), or when the capture stops; the `end_reason` column says which.
+
+```powershell
+.venv\Scripts\python.exe -m nids read demo.pcap --no-alerts --flows flows.csv
+```
+
+On the demo capture this wrote 473 flows (run on 2026-12-26). One of the HTTPS connections, as a row (some columns left out):
+
+```
+start_time  : 2026-01-01T05:30:02.000+05:30
+src_ip      : 10.0.0.10        src_port : 40000
+dst_ip      : 192.0.2.10       dst_port : 443
+proto       : tcp              end_reason : fin
+duration    : 0.13
+fwd_packets : 5                bwd_packets : 3
+fwd_bytes   : 400              bwd_bytes   : 920
+syn_count   : 2                fin_count   : 2
+```
+
+Flow files contain IP addresses; `flows*.csv` is git-ignored.
+
 ## How it works
 
 ```
@@ -89,6 +119,8 @@ nids/engine.py          passes each PacketInfo to every detector
    │  nids/rules.py     sliding time windows per host; thresholds; cooldowns
    ▼
 nids/alerts.py          console line + alerts.jsonl
+
+nids/flows.py           (with --flows) packets -> flows -> one CSV row per flow
 ```
 
 - `nids/packet.py`: `PacketInfo` and the TCP flag constants. The detectors never touch Scapy, so they are easy to test.
@@ -102,7 +134,7 @@ nids/alerts.py          console line + alerts.jsonl
 .venv\Scripts\python.exe -m pytest
 ```
 
-40 tests (passing on 2026-12-26). They need no network and no Npcap.
+54 tests (passing on 2026-12-26). They need no network and no Npcap.
 
 ## Limitations
 
@@ -116,12 +148,15 @@ nids/alerts.py          console line + alerts.jsonl
 
 1. ~~Setup~~
 2. ~~Rule-based detector~~
-3. Machine learning: group packets into flows, compute flow features, and train a model on a public dataset (for example CIC-IDS2017 or UNSW-NB15; read each dataset's license first). The live flow builder must compute the same features as the dataset, or the model will not work on live traffic.
+3. Machine learning (in progress):
+   - ~~Flow builder and flow features (`--flows`)~~
+   - Train a model, either on a public dataset (for example CIC-IDS2017 or UNSW-NB15; read each dataset's license first) or on your own normal traffic (anomaly detection). A model only works on live traffic if every feature means the same thing as in its training data.
+   - Score flows live and raise ML alerts next to the rule alerts.
 4. Dashboard (Streamlit or Flask).
 
 ## Privacy
 
-Capture files show your IP addresses and the sites you visit. `.gitignore` keeps `*.pcap`, `*.pcapng`, `data/`, `models/` and `alerts*.jsonl` out of git; do not force-add them.
+Capture files show your IP addresses and the sites you visit. `.gitignore` keeps `*.pcap`, `*.pcapng`, `data/`, `models/`, `alerts*.jsonl` and `flows*.csv` out of git; do not force-add them.
 
 ## License
 

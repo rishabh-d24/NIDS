@@ -14,8 +14,9 @@ captures/
 data/
 models/
 
-# Alerts written by the detector
+# Alerts and flow records written by the detector (they contain IP addresses)
 alerts*.jsonl
+flows*.csv
 
 # Local settings and secrets
 config.toml

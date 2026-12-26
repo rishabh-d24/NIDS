@@ -23,17 +23,19 @@ from nids.packet import ICMP_ECHO_REQUEST_V6, PacketInfo
 def from_scapy(pkt: Packet) -> PacketInfo | None:
     """Turn a Scapy packet into a PacketInfo, or None if it is not IP or ARP."""
     ts = float(pkt.time)
-    length = len(pkt)
 
     if ARP in pkt:
         arp = pkt[ARP]
         return PacketInfo(ts=ts, proto="arp", src_ip=arp.psrc, dst_ip=arp.pdst,
-                          arp_op=int(arp.op), src_mac=str(arp.hwsrc).lower(), length=length)
+                          arp_op=int(arp.op), src_mac=str(arp.hwsrc).lower(), length=len(pkt))
 
     if IP in pkt:
         ip, version = pkt[IP], 4
+        # The header's total-length field; len(ip) would also count Ethernet padding.
+        length = int(ip.len) if ip.len is not None else len(ip)
     elif IPv6 in pkt:
         ip, version = pkt[IPv6], 6
+        length = 40 + int(ip.plen) if ip.plen is not None else len(ip)
     else:
         return None
 

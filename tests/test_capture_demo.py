@@ -32,6 +32,12 @@ def test_tcp():
     assert (info.proto, info.src_port, info.dst_port) == ("tcp", 1234, 80)
     assert info.tcp_flags == SYN | ACK
     assert info.ts == 100.0 and info.ip_version == 4
+    assert info.length == 40  # IP header 20 + TCP header 20; the Ethernet padding is not counted
+
+
+def test_ipv6_length_is_header_plus_payload():
+    info = from_scapy(captured(ETH / IPv6(src="fe80::1", dst="fe80::2") / UDP() / Raw(b"x" * 10)))
+    assert info.length == 40 + 8 + 10
 
 
 def test_udp():
@@ -104,6 +110,26 @@ def test_cli_read_writes_alerts_file(tmp_path, capsys):
     assert sorted(r["rule"] for r in records) == ["arp_spoof", "icmp_flood", "port_scan",
                                                   "syn_flood"]
     assert "Alerts: 4" in capsys.readouterr().out
+
+
+def test_cli_read_writes_flows_file(tmp_path):
+    import csv
+    from collections import Counter
+
+    pcap = tmp_path / "demo.pcap"
+    flows_file = tmp_path / "flows.csv"
+    write_demo_pcap(str(pcap))
+    assert main(["read", str(pcap), "--no-alerts", "--quiet", "--flows", str(flows_file)]) == 0
+    assert not (tmp_path / "alerts.jsonl").exists()
+    with flows_file.open(encoding="utf-8", newline="") as f:
+        rows = list(csv.DictReader(f))
+    # 40 DNS + 30 HTTPS + 2 ping conversations + 1 QUIC + 100 scan probes + 300 flood SYNs
+    assert len(rows) == 473
+    reasons = Counter(r["end_reason"] for r in rows)
+    assert reasons["rst"] == 100  # each scan probe got a reset
+    assert reasons["fin"] == 30  # each HTTPS connection closed normally
+    https = [r for r in rows if r["dst_port"] == "443" and r["proto"] == "tcp"]
+    assert {(r["fwd_packets"], r["bwd_packets"]) for r in https} == {("5", "3")}
 
 
 def test_cli_read_missing_or_bad_file(tmp_path):

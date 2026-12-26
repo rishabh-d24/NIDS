@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import argparse
 import sys
+from contextlib import ExitStack
 
 from nids import __version__
 from nids.alerts import AlertSink
 from nids.config import ConfigError, load_config
 from nids.engine import Engine
+from nids.flows import FlowTable, FlowWriter
 
 NPCAP_HELP = (
     "Live capture did not start. On Windows you need:\n"
@@ -36,8 +38,13 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--config", help="TOML file with thresholds (see config.example.toml)")
         p.add_argument("--alerts", default="alerts.jsonl",
                        help="file to append alerts to, one JSON object per line "
-                            "(default: alerts.jsonl; use '' for none)")
+                            "(default: alerts.jsonl)")
+        p.add_argument("--no-alerts", dest="alerts", action="store_const", const="",
+                       help="do not write an alerts file")
         p.add_argument("--quiet", action="store_true", help="do not print alerts as they happen")
+        p.add_argument("--flows", metavar="FILE",
+                       help="also write one CSV row per flow (connection) with its features; "
+                            "appends if FILE exists")
 
     live = sub.add_parser("live", help="watch live traffic (needs Npcap and Administrator)")
     live.add_argument("--iface", help="interface, e.g. 'Wi-Fi' or 'Ethernet', or a name from "
@@ -77,11 +84,23 @@ def main(argv: list[str] | None = None) -> int:
 
     engine = Engine.from_config(config)
     console = None if args.quiet else sys.stdout
+    flow_table = FlowTable() if args.flows else None
 
-    with AlertSink(args.alerts or None, console=console) as sink:
+    with ExitStack() as stack:
+        sink = stack.enter_context(AlertSink(args.alerts or None, console=console))
+        flow_writer = None
+        if args.flows:
+            try:
+                flow_writer = stack.enter_context(FlowWriter(args.flows))
+            except (OSError, ValueError) as e:
+                print(f"Flows file error: {e}", file=sys.stderr)
+                return 2
+
         def handle(info) -> None:
             for alert in engine.process(info):
                 sink.emit(alert)
+            if flow_table is not None:
+                flow_writer.write(flow_table.process(info))
 
         if args.command == "read":
             from scapy.error import Scapy_Exception
@@ -105,7 +124,12 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{NPCAP_HELP}\n\nError from Scapy: {e}", file=sys.stderr)
                 return 2
 
+        if flow_table is not None:
+            flow_writer.write(flow_table.flush_all())
+
     print(engine.summary())
     if args.alerts:
         print(f"Alerts file: {args.alerts}")
+    if flow_writer is not None:
+        print(f"Flows written: {flow_writer.count} to {args.flows}")
     return 0

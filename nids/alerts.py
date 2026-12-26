@@ -4,9 +4,21 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict, dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import TextIO
+
+
+def time_text(ts: float, timespec: str = "seconds") -> str:
+    """Unix time as ISO 8601 in the computer's time zone (UTC if that fails).
+
+    On Windows, converting times close to 1970 to local time can raise OSError.
+    """
+    utc = datetime.fromtimestamp(ts, tz=timezone.utc)
+    try:
+        return utc.astimezone().isoformat(timespec=timespec)
+    except (OSError, OverflowError, ValueError):
+        return utc.isoformat(timespec=timespec)
 
 
 @dataclass(frozen=True)
@@ -21,7 +33,7 @@ class Alert:
 
     @property
     def time_text(self) -> str:
-        return datetime.fromtimestamp(self.ts).astimezone().isoformat(timespec="seconds")
+        return time_text(self.ts)
 
     def to_json(self) -> str:
         record = {"time": self.time_text, **asdict(self)}

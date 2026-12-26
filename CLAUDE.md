@@ -1,6 +1,6 @@
 # Project instructions for Claude
 
-A learning project: a network intrusion detection system (NIDS) in Python that runs on the owner's own Windows laptop. It will go on GitHub; the owner creates the repo and decides whether it is public.
+A learning project: a network intrusion detection system (NIDS) in Python that runs on the owner's own Windows laptop. GitHub: https://github.com/rishabh-d24/NIDS (public; the owner's account). Commits use the project-only git identity "Rishabh Das" with the GitHub noreply address; never a personal or college email. Claude's own shell cannot show GitHub sign-in prompts: if a push needs a login, run it in the Terminal panel.
 
 ## Rules
 - Only capture traffic on the owner's own laptop and network. Test attacks only against machines the owner controls (for example a virtual machine). Code in this repo never sends packets: `nids/demo.py` (`python -m nids demo`) writes synthetic packets to a file and nothing else.
@@ -21,11 +21,12 @@ A learning project: a network intrusion detection system (NIDS) in Python that r
 - `nids/engine.py`: runs every detector on each packet.
 - `nids/alerts.py`: `Alert`, console output and the JSON-lines alert file.
 - `nids/config.py`: thresholds, optional `config.toml` (see `config.example.toml`).
+- `nids/flows.py`: packets -> bidirectional flows -> 30 features per flow (`FEATURE_COLUMNS`); `FlowWriter` appends CSV rows (`--flows FILE` on `read` and `live`). `PacketInfo.length` is the IP packet length.
 - `nids/demo.py`: the synthetic demo capture (one attack of each kind plus normal traffic).
 - `nids/cli.py`: `python -m nids interfaces | demo | live | read`.
 
 ## Roadmap
 1. Setup (done 2026-12-26).
 2. Rule-based detector: port scan, SYN flood, ICMP flood, ARP spoofing (done 2026-12-26).
-3. ML: flow features + a model trained on a licensed public dataset (CIC-IDS2017, UNSW-NB15 or similar). The live flow builder must compute the same features as the dataset.
+3. ML (in progress). Done 2026-12-26: flow builder and features. Next, the owner's choice: a supervised model on a licensed public dataset (CIC-IDS2017, UNSW-NB15 or similar; the live features must mean the same as the dataset's), or anomaly detection trained on the owner's own normal traffic. Any dataset download needs the owner's OK; data goes in `data/` (git-ignored).
 4. Dashboard (Streamlit or Flask).
