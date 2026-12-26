@@ -115,6 +115,11 @@ Measured with throw-away scripts that print only totals (no rows).
 - `Packet Length Max` = the larger of the forward and backward maxima in every row; `Packet Length Min` = the smaller of the two minima in all but 1 of the 317,658 rows that have backward packets (that one row: cause UNVERIFIED).
 - `Bwd Packet Length Min` is 0 in all 4,420 rows without backward packets.
 - `Flow IAT Max` ≤ `Flow Duration` in every row with a duration above 0.
+- Checked on all five days (2,099,976 rows), before training:
+  - No NaN anywhere; `inf` only in the 5 duration-0 rows; no negative values.
+  - Where a flow has 1 forward packet (457,095 rows), all `Fwd IAT` columns and `Fwd Packet Length Std` are 0. Where it has at most 1 backward packet (515,380 rows), all `Bwd IAT` columns and `Bwd Packet Length Std` are 0. Where it has none (55,069 rows), `Bwd Packets/s` and the backward flag counts are 0. The CIC mode writes the same zeros.
+  - `PSH Flag Count` and `URG Flag Count` equal the forward plus backward counts in every row; `RST Flag Count` does in 99.89 % of rows (cause of the rest UNVERIFIED; the CIC mode always gives the sum).
+  - `Timestamp` looks like `2017-07-03 11:56:34.157427`. Each day runs from about 11:42 to 20:10, which suggests UTC (UNVERIFIED). The `id` column does not follow time order.
 - Payload, not padding: `Fwd Packet Length Min` is 0 in 120,855 of the 121,841 TCP flows (the empty handshake packets), and the most common UDP values are 32–48 bytes. Ethernet padding would have given small non-zero values for empty TCP packets.
 
 **Flow sizes (all days).** No flow has fewer than 2 packets: there are 492,590 two-packet flows and no one-packet flows.

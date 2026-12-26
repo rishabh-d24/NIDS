@@ -148,7 +148,24 @@ A model learns to tell normal flows from attack flows, using the corrected CIC-I
 .venv\Scripts\python.exe -m nids train
 ```
 
-This reads `data/cicids2017_improved/*.csv`, trains both models, saves them in `models/` (git-ignored) and writes [docs/ML_RESULTS.md](docs/ML_RESULTS.md). Only load model files you made yourself: loading a `.joblib` file can run code.
+This reads `data/cicids2017_improved/*.csv`, trains both models, saves them in `models/` (git-ignored) and writes [docs/ML_RESULTS.md](docs/ML_RESULTS.md). On this laptop, training took 211 s (random split) and 116 s (time split) on 2026-12-26. Only load model files you made yourself: loading a `.joblib` file can run code.
+
+### Results (run `20261226-100326`, 2026-12-26)
+
+| On the test flows | Random split | Time split |
+|---|---:|---:|
+| Attacks caught (attack vs benign recall) | 99.98 % | 99.34 % |
+| Normal flows wrongly flagged (false-alarm rate) | 0.00 % (18 of 474,769) | 0.33 % (1,570 of 474,771) |
+| Macro F1 over the 15 classes | 0.9534 | 0.9091 |
+
+All numbers are from [docs/ML_RESULTS.md](docs/ML_RESULTS.md), which has every class. What they show:
+- The time split is the more honest number. Almost all of its false alarms (1,552 of 1,570) are normal flows called "Infiltration - Portscan".
+- Portscan and Infiltration - Portscan are often mixed up with each other (about 1,500–2,500 flows each way). Both are port scans, so they are still counted as attacks.
+- In the time split, the slow DoS attacks are the weakest: Slowloris recall 0.70 and Slowhttptest 0.57; the missed flows were called normal.
+- Classes with only a few test flows (Heartbleed, Infiltration, the three web attacks) cannot be measured reliably.
+- These are scores on the 2017 test network, not on your laptop. Even 0.33 % of normal flows would be a false alarm every few hundred connections, so live alerts will need a confidence threshold (next step).
+
+The first training run failed: its training loss went up instead of down. It is kept in [docs/ML_RESULTS_RUN1.md](docs/ML_RESULTS_RUN1.md), and the fix is Change 1 in the training plan.
 
 ## How it works
 
@@ -177,7 +194,7 @@ nids/train.py           (python -m nids train) CIC-IDS2017 CSVs -> model in mode
 .venv\Scripts\python.exe -m pytest
 ```
 
-70 tests (passing on 2026-12-26). They need no network and no Npcap.
+82 tests (passing on 2026-12-26). They need no network and no Npcap.
 
 ## Limitations
 
@@ -194,7 +211,7 @@ nids/train.py           (python -m nids train) CIC-IDS2017 CSVs -> model in mode
 3. Machine learning (in progress):
    - ~~Flow builder and flow features (`--flows`)~~
    - ~~CIC-IDS2017-compatible flows (`--flow-format cic`)~~
-   - Train a model on a public dataset: the corrected CIC-IDS2017. The terms, the download and a feature-by-feature comparison with our flows are in [docs/DATASET_CICIDS2017.md](docs/DATASET_CICIDS2017.md). A model only works on live traffic if every feature means the same thing as in its training data.
+   - ~~Train a model on a public dataset: the corrected CIC-IDS2017~~ (`python -m nids train`; [plan](docs/TRAINING_PLAN.md), [results](docs/ML_RESULTS.md), [dataset notes](docs/DATASET_CICIDS2017.md))
    - Score flows live and raise ML alerts next to the rule alerts.
 4. Dashboard (Streamlit or Flask).
 

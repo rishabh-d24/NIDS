@@ -399,7 +399,7 @@ def main(argv: list[str] | None = None) -> int:
             print("Not writing the results page: this was a test run (--max-rows, "
                   "--max-iter, --keep-hulk or another seed).")
         else:
-            Path(args.report).write_text(report_markdown(run), encoding="utf-8")
+            Path(args.report).write_text(report_markdown(run), encoding="utf-8", newline="\n")
             print(f"Results page: {args.report}")
     return 0
 
