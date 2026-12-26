@@ -28,5 +28,5 @@ A learning project: a network intrusion detection system (NIDS) in Python that r
 ## Roadmap
 1. Setup (done 2026-12-26).
 2. Rule-based detector: port scan, SYN flood, ICMP flood, ARP spoofing (done 2026-12-26).
-3. ML (in progress). Done 2026-12-26: flow builder and features. Next, the owner's choice: a supervised model on a licensed public dataset (CIC-IDS2017, UNSW-NB15 or similar; the live features must mean the same as the dataset's), or anomaly detection trained on the owner's own normal traffic. Any dataset download needs the owner's OK; data goes in `data/` (git-ignored).
+3. ML (in progress). Done 2026-12-26: flow builder and features. Owner's choice 2026-12-26: public dataset, the corrected CIC-IDS2017 (`CICIDS2017_improved.zip`, KU Leuven DistriNet, CNS 2022); terms, download and the feature mapping in `docs/DATASET_CICIDS2017.md` (read that first). Next: CIC-compatible feature mode in `nids/flows.py`, then training. Any dataset download needs the owner's OK; data goes in `data/` (git-ignored), never to GitHub.
 4. Dashboard (Streamlit or Flask).

@@ -150,7 +150,7 @@ nids/flows.py           (with --flows) packets -> flows -> one CSV row per flow
 2. ~~Rule-based detector~~
 3. Machine learning (in progress):
    - ~~Flow builder and flow features (`--flows`)~~
-   - Train a model, either on a public dataset (for example CIC-IDS2017 or UNSW-NB15; read each dataset's license first) or on your own normal traffic (anomaly detection). A model only works on live traffic if every feature means the same thing as in its training data.
+   - Train a model on a public dataset: the corrected CIC-IDS2017. The terms, the download and a feature-by-feature comparison with our flows are in [docs/DATASET_CICIDS2017.md](docs/DATASET_CICIDS2017.md). A model only works on live traffic if every feature means the same thing as in its training data.
    - Score flows live and raise ML alerts next to the rule alerts.
 4. Dashboard (Streamlit or Flask).
 
