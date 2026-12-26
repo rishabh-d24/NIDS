@@ -56,7 +56,7 @@ Each test set is used once, by the run that is committed with its results. No se
 | max_iter | 300 |
 | max_leaf_nodes | 31 |
 | min_samples_leaf | 20 |
-| l2_regularization | 0 |
+| l2_regularization | 0 (run 1); 1.0 from run 2 (Change 1) |
 | class_weight | none |
 | early_stopping | on: 10 % of the **training** part held out (scikit-learn's own stratified split), stop after 10 rounds without improvement in log-loss |
 | random_state | 20261226 |
@@ -91,4 +91,10 @@ Also recorded per run: package versions, the SHA-256 of each CSV, the number of 
 
 ## Changes
 
-None yet.
+### Change 1 (2026-12-26, after run 1): `l2_regularization` 0 → 1.0
+
+- **What went wrong in run 1** (run `20261226-095918`, results kept in [ML_RESULTS_RUN1.md](ML_RESULTS_RUN1.md)): the log-loss on the model's own training data fell for one round and then rose to about 10–27, so early stopping ended training after 11 rounds. That is a broken fit, visible from training data alone.
+- **Change:** `l2_regularization` = 1.0, the default of XGBoost, a common setting that limits how large one leaf's update can be. Nothing else changes: same data rules, features, splits, seed and metrics.
+- **How the result is judged:** run 2 counts as a sound fit only if the training loss at the end is not above its lowest value by more than 10 % (the training script now records the loss per round and says so). If it still diverges, the run is reported as failed and no further setting is tried without writing it here first.
+- **Honest note:** the test results of run 1 had been seen when this change was chosen. The change was chosen because of the training loss and was the first fix considered, not picked among several by their test scores; but run 2's test sets are not untouched in the strict sense. Both runs are reported.
+- Settings for run 2: as in the Model table, except `l2_regularization` 1.0.

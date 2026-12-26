@@ -91,6 +91,22 @@ def test_evaluate_matches_a_hand_calculation():
     assert m["confusion_matrix"]["rows_true_cols_pred"][2] == [0, 1, 1]
 
 
+def test_loss_curve_flags_a_training_loss_that_rises_again():
+    class Fake:
+        train_score_ = np.array([-0.70, -0.64, -0.78, -4.24])  # scikit-learn stores -loss
+        validation_score_ = np.array([-0.70, -0.59, -0.67, -5.68])
+
+    curve = train.loss_curve(Fake)
+    assert curve["train_loss"] == pytest.approx([0.70, 0.64, 0.78, 4.24])
+    assert curve["diverged"]
+    Fake.train_score_ = np.array([-0.70, -0.40, -0.30, -0.32])  # 0.32 is within 10 % of 0.30
+    assert not train.loss_curve(Fake)["diverged"]
+
+
+def test_plan_change_1_is_in_the_code():
+    assert train.PLAN_VERSION == 2 and train.MODEL_PARAMS["l2_regularization"] == 1.0
+
+
 def test_load_dataset_applies_the_removal_rules(dataset):
     X, labels, days, start, ids, facts = train.load_dataset(dataset)
     assert facts["rows_read"] == 600
@@ -112,11 +128,14 @@ def test_training_run_end_to_end(dataset, tmp_path, capsys):
     run = json.loads(next(out.glob("run_*.json")).read_text(encoding="utf-8"))
     assert [r["split"] for r in run["results"]] == ["random", "time"]
     assert run["features"] == FEATURE_COLUMNS and not run["test_run"]
+    assert run["plan_version"] == 2 and run["model_params"]["l2_regularization"] == 1.0
     for r in run["results"]:
         assert r["train_flows"] + r["test_flows"] == 595
         assert r["test"]["attack_vs_benign"]["recall"] > 0.9  # the synthetic attacks are easy
+        assert len(r["loss"]["train_loss"]) == r["boosting_rounds"] + 1
     text = report.read_text(encoding="utf-8")
     assert "| Macro F1 |" in text and "Per class: time split" in text and "NOT RUN" not in text
+    assert "| Training diverged (end > lowest + 10 %) |" in text and "plan version 2" in text
 
     saved = joblib.load(out / "cicids2017_hgb_time.joblib")
     assert saved["features"] == FEATURE_COLUMNS and saved["split"] == "time"

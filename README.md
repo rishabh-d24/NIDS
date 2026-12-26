@@ -135,6 +135,21 @@ A basic-format file and a CIC-format file cannot be mixed: writing one format in
 
 Flow files contain IP addresses; `flows*.csv` is git-ignored.
 
+## Machine learning: training the flow classifier
+
+A model learns to tell normal flows from attack flows, using the corrected CIC-IDS2017 dataset (download and terms: [docs/DATASET_CICIDS2017.md](docs/DATASET_CICIDS2017.md)). The rules were written down before the first model was trained, in [docs/TRAINING_PLAN.md](docs/TRAINING_PLAN.md):
+
+- 15 classes (normal traffic and 14 attack types). "Attempted" flows and DoS Hulk are left out, as the dataset's authors advise.
+- The model only sees the 50 features from `--flow-format cic`, never IP addresses or ports.
+- The model is a gradient-boosted tree classifier (scikit-learn's `HistGradientBoostingClassifier`) with default settings.
+- It is tested in two ways: a **random split** (comparable to published work, but optimistic) and a **time split** (each attack is tested on flows that came after its training flows).
+
+```powershell
+.venv\Scripts\python.exe -m nids train
+```
+
+This reads `data/cicids2017_improved/*.csv`, trains both models, saves them in `models/` (git-ignored) and writes [docs/ML_RESULTS.md](docs/ML_RESULTS.md). Only load model files you made yourself: loading a `.joblib` file can run code.
+
 ## How it works
 
 ```
@@ -148,6 +163,7 @@ nids/alerts.py          console line + alerts.jsonl
 
 nids/flows.py           (with --flows) packets -> flows -> one CSV row per flow
 nids/cicflows.py        (with --flows --flow-format cic) the same, CIC-IDS2017 style
+nids/train.py           (python -m nids train) CIC-IDS2017 CSVs -> model in models/
 ```
 
 - `nids/packet.py`: `PacketInfo` and the TCP flag constants. The detectors never touch Scapy, so they are easy to test.

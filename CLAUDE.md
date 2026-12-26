@@ -23,6 +23,7 @@ A learning project: a network intrusion detection system (NIDS) in Python that r
 - `nids/config.py`: thresholds, optional `config.toml` (see `config.example.toml`).
 - `nids/flows.py`: packets -> bidirectional flows -> 30 features per flow (`FEATURE_COLUMNS`); `FlowWriter` appends CSV rows (`--flows FILE` on `read` and `live`). `PacketInfo.length` is the IP packet length; `PacketInfo.payload_len` the TCP/UDP payload (no padding).
 - `nids/cicflows.py`: CIC-IDS2017-compatible flows (`--flow-format cic`): `CicFlowTable` follows FlowGenerator.addPacket of the fixed CICFlowMeter; `COLUMNS` uses the dataset's column names; `DATASET_COLUMNS` is the dataset's 91-column header. Change it only together with `docs/DATASET_CICIDS2017.md`.
+- `nids/train.py`: `python -m nids train`: trains the flow classifier by the rules in `docs/TRAINING_PLAN.md` (change the plan first, and list the change there); writes `models/` (git-ignored) and `docs/ML_RESULTS.md`. Test runs (`--max-rows`, `--max-iter`, `--keep-hulk`, another seed) do not write the results page. Each test set is used once: never change a setting after looking at test results without a new, labelled run.
 - `nids/demo.py`: the synthetic demo capture (one attack of each kind plus normal traffic).
 - `nids/cli.py`: `python -m nids interfaces | demo | live | read`.
 

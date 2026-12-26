@@ -29,9 +29,22 @@ HULK = "DoS Hulk"
 SEED = 20261226
 TEST_FRACTION = 0.3
 FEW_TEST_FLOWS = 30
+# Plan version 2: Change 1 in docs/TRAINING_PLAN.md set l2_regularization 0 -> 1.0
+# after run 1's training loss diverged.
+PLAN_VERSION = 2
 MODEL_PARAMS = dict(learning_rate=0.1, max_iter=300, max_leaf_nodes=31, min_samples_leaf=20,
-                    l2_regularization=0.0, class_weight=None, early_stopping=True,
+                    l2_regularization=1.0, class_weight=None, early_stopping=True,
                     validation_fraction=0.1, n_iter_no_change=10, scoring="loss")
+DIVERGENCE_TOLERANCE = 0.10  # final training loss may be at most 10 % above its lowest value
+
+
+def loss_curve(model) -> dict:
+    """Log-loss per round on the training data and on the 10 % held out of it."""
+    train_loss = [float(-s) for s in model.train_score_]
+    valid_loss = [float(-s) for s in getattr(model, "validation_score_", [])]
+    lowest = min(train_loss)
+    return {"train_loss": train_loss, "validation_loss": valid_loss,
+            "diverged": bool(train_loss[-1] > lowest * (1 + DIVERGENCE_TOLERANCE))}
 SPLITS = ("random", "time")
 
 
@@ -190,6 +203,7 @@ def run_split(split: str, X, labels, days, start_ns, ids, seed: int, model_overr
         "test_flows": int(test.sum()),
         "train_class_counts": {c: int((labels[train] == c).sum()) for c in classes},
         "boosting_rounds": int(model.n_iter_),
+        "loss": loss_curve(model),
         "fit_seconds": round(fit_seconds, 1),
         "predict_seconds": round(predict_seconds, 1),
         "test": evaluate(labels[test], pred, classes),
@@ -222,9 +236,12 @@ def report_markdown(run: dict) -> str:
     lines = [
         "# Machine-learning results (CIC-IDS2017, corrected)",
         "",
-        f"Written by `python -m nids train` on {run['date']} (run `{run['run_id']}`). "
+        f"Written by `python -m nids train` on {run['date']} (run `{run['run_id']}`, "
+        f"plan version {run['plan_version']}). "
         "The rules (rows removed, features, splits, model) were fixed beforehand in "
-        "[TRAINING_PLAN.md](TRAINING_PLAN.md). Every number below comes from this run; "
+        "[TRAINING_PLAN.md](TRAINING_PLAN.md); changes are listed there under Changes, and "
+        "run 1 (training diverged) is in [ML_RESULTS_RUN1.md](ML_RESULTS_RUN1.md). "
+        "Every number below comes from this run; "
         "the full numbers, including confusion matrices, are in the run's JSON file "
         "(`models/`, not uploaded).",
         "",
@@ -250,6 +267,11 @@ def report_markdown(run: dict) -> str:
         ("Training flows", lambda r: f"{r['train_flows']:,}"),
         ("Test flows", lambda r: f"{r['test_flows']:,}"),
         ("Boosting rounds used", lambda r: str(r["boosting_rounds"])),
+        ("Training loss: start → lowest → end",
+         lambda r: f"{r['loss']['train_loss'][0]:.4f} → {min(r['loss']['train_loss']):.4f} → "
+                   f"{r['loss']['train_loss'][-1]:.4f}"),
+        ("Training diverged (end > lowest + 10 %)",
+         lambda r: "**yes: do not use**" if r["loss"]["diverged"] else "no"),
         ("Training time", lambda r: f"{r['fit_seconds']:.0f} s"),
         ("Macro F1", lambda r: f"{_f(r['test']['macro_f1'])} ({r['test']['classes_in_test']} classes)"),
         ("Accuracy", lambda r: _pct(r["test"]["accuracy"])),
@@ -344,6 +366,7 @@ def main(argv: list[str] | None = None) -> int:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     run = {"run_id": run_id, "date": started.date().isoformat(), "seed": args.seed,
+           "plan_version": PLAN_VERSION,
            "test_run": is_test_run, "keep_hulk": args.keep_hulk, "max_rows": args.max_rows,
            "features": FEATURE_COLUMNS, "model_params": {**MODEL_PARAMS, **overrides},
            "versions": versions(), "data": facts, "results": []}
@@ -360,6 +383,11 @@ def main(argv: list[str] | None = None) -> int:
               f"macro F1 {t['macro_f1']:.4f}; attack recall {ab['recall']:.4f}; "
               f"false alarms {ab['false_alarms']:,} of {ab['benign_test_flows']:,} benign "
               f"({100 * ab['false_alarm_rate']:.2f} %)", flush=True)
+        loss = result["loss"]
+        print(f"  training loss {loss['train_loss'][0]:.4f} -> lowest {min(loss['train_loss']):.4f}"
+              f" -> end {loss['train_loss'][-1]:.4f}"
+              + ("  WARNING: training diverged; do not use this model" if loss["diverged"] else ""),
+              flush=True)
         print(f"  model: {out / (name + '.joblib')}", flush=True)
         del model
 
