@@ -55,10 +55,15 @@ After the code is written, the effect of the threshold is computed once on the t
 - Using these numbers to pick a new default would tune on a test set that has already been used; any change of the default goes under Changes, with that said.
 - Reproduction check: the saved model gives the same 1,570 false alarms as run 2 under the run's own rule (most likely class).
 
+**Live capture, normal traffic** (2026-12-26, the owner's laptop on its own Wi-Fi, 300 s of normal use; `live --iface "Wi-Fi" --duration 300 --ml --flows ... --flow-format cic`; the capture files stay in `data/live/`, git-ignored; totals only here):
+- 3,556 packets (TCP 2,273, UDP 828, ARP 118, other 337); 118 flows with 2 or more packets scored, 41 one-packet flows not scored, none with duration 0.
+- **0 flows flagged, 0 ML alerts**, and 0 rule-based alerts. The highest attack probability of any flow was 0.0166 (median 0.0; 99th percentile 0.0021), so no threshold from 0.5 to 0.99 would have flagged one.
+- What this does and does not show: all of this traffic was normal, so any flag would have been a false alarm. But 118 flows is a small sample. 0 false alarms out of 118 means the false-alarm rate on this network is probably below about 2.5 % (the "rule of three": 3 ÷ 118, a rough 95 % upper bound). It cannot yet show whether the rate is near the 0.33 % measured on the 2017 test network. A longer capture would narrow that down.
+
 ## What this cannot show
 
-- How many false alarms you get on your own network. Normal traffic there differs from the 2017 test network.
-- Live capture is NOT RUN until Npcap is installed; `read` on a capture file uses the same code.
+- The false-alarm rate on your own network with any precision; so far only one 5-minute capture (above).
+- Whether a real attack on your network is caught: no attack has been run against the laptop live yet (planned: a port scan from the owner's own virtual machine).
 
 ## Changes
 

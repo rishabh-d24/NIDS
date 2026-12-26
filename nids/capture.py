@@ -1,7 +1,8 @@
 """Reading packets with Scapy: live from a network interface, or from a pcap file.
 
-Live capture on Windows needs Npcap (https://npcap.com) and a terminal opened
-as Administrator. Reading pcap files needs neither.
+Live capture on Windows needs Npcap (https://npcap.com); a terminal opened as
+Administrator only if Npcap was installed in admin-only mode. Reading pcap
+files needs neither.
 
 This module only listens. It never sends packets.
 """

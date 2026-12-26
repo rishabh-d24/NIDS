@@ -56,7 +56,7 @@ The demo's normal traffic (40 DNS lookups, 30 HTTPS connections, pings, a QUIC c
 
 ## Watch live traffic
 
-Open PowerShell **as Administrator** in the project folder, then:
+Install [Npcap](https://npcap.com/#download) first (the free installer; keep its default options). Then open PowerShell in the project folder. It needs to be **as Administrator** only if you ticked "Restrict Npcap driver's access to Administrators only" (with the defaults, live capture worked without it on 2026-12-26).
 
 ```powershell
 .venv\Scripts\python.exe -m nids interfaces
@@ -186,7 +186,9 @@ ML: 173 flows scored with cicids2017_hgb_time.joblib (threshold 0.9); 0 flagged;
 
 The demo's 100 port-scan probes got an attack probability of 0.57 (most likely class: Portscan), below the threshold. Except for timing, they look like the dataset's scans. The demo answers each probe after 1 ms; the dataset's scans were answered within about 50 µs on a wired lab network. So the model relies on that network's timing, and a real scan over Wi-Fi may also be missed (not tested yet). The rule-based `port_scan` detector catches it either way. Neither the threshold nor the demo was changed to make the model look better.
 
-How the threshold changes recall and false alarms on the 2017 test network is in [docs/ML_THRESHOLDS.md](docs/ML_THRESHOLDS.md). That page is descriptive only, because that test set had already been used. Live capture with `--ml` has not been tried yet (it needs Npcap).
+How the threshold changes recall and false alarms on the 2017 test network is in [docs/ML_THRESHOLDS.md](docs/ML_THRESHOLDS.md). That page is descriptive only, because that test set had already been used.
+
+**First live test** (2026-12-26, 5 minutes of normal use on the owner's Wi-Fi): 118 connections scored, **0 flagged** (highest attack probability 0.017), 0 rule alerts. That is too few connections to measure the false-alarm rate closely: it shows only that the rate is probably below about 2.5 %. No attack has been tried live yet. Details: [docs/LIVE_SCORING.md](docs/LIVE_SCORING.md).
 
 ## How it works
 
@@ -231,7 +233,7 @@ nids/ml.py              (with --ml) finished CIC flows -> model -> ml_flow alert
 
 1. ~~Setup~~
 2. ~~Rule-based detector~~
-3. ~~Machine learning~~ (live capture with `--ml` not tried yet):
+3. ~~Machine learning~~ (tried live on normal traffic only; a live attack test is still to do):
    - ~~Flow builder and flow features (`--flows`)~~
    - ~~CIC-IDS2017-compatible flows (`--flow-format cic`)~~
    - ~~Train a model on a public dataset: the corrected CIC-IDS2017~~ (`python -m nids train`; [plan](docs/TRAINING_PLAN.md), [results](docs/ML_RESULTS.md), [dataset notes](docs/DATASET_CICIDS2017.md))

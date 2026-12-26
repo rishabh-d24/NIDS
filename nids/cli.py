@@ -15,7 +15,8 @@ from nids.flows import FlowTable, FlowWriter
 NPCAP_HELP = (
     "Live capture did not start. On Windows you need:\n"
     "  1. Npcap installed (https://npcap.com; the Wireshark installer includes it)\n"
-    "  2. this terminal opened as Administrator\n"
+    "  2. this terminal opened as Administrator, if Npcap was installed with\n"
+    "     'Restrict Npcap driver's access to Administrators only'\n"
     "  3. a valid interface name (see: python -m nids interfaces)"
 )
 
@@ -80,7 +81,7 @@ def build_parser() -> argparse.ArgumentParser:
                        help="flag a flow when the model's attack probability is at least P "
                             "(0 < P <= 1; default 0.9); implies --ml")
 
-    live = sub.add_parser("live", help="watch live traffic (needs Npcap and Administrator)")
+    live = sub.add_parser("live", help="watch live traffic (needs Npcap)")
     live.add_argument("--iface", help="interface, e.g. 'Wi-Fi' or 'Ethernet', or a name from "
                                       "'python -m nids interfaces' (default: Scapy's choice)")
     live.add_argument("--filter", dest="bpf_filter",
