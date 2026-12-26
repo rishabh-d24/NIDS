@@ -17,6 +17,8 @@ A learning project: a Python program that watches the network traffic of your ow
 
 After an alert, the same rule stays quiet about the same hosts for 60 s, so one attack gives one alert, not thousands.
 
+With `--ml`, a fifth rule, `ml_flow`, asks a trained model about every finished connection (see [Machine learning](#machine-learning-training-the-flow-classifier)).
+
 ## Setup (Windows)
 
 1. Install Python 3.11 or newer from python.org.
@@ -163,9 +165,28 @@ All numbers are from [docs/ML_RESULTS.md](docs/ML_RESULTS.md), which has every c
 - Portscan and Infiltration - Portscan are often mixed up with each other (about 1,500–2,500 flows each way). Both are port scans, so they are still counted as attacks.
 - In the time split, the slow DoS attacks are the weakest: Slowloris recall 0.70 and Slowhttptest 0.57; the missed flows were called normal.
 - Classes with only a few test flows (Heartbleed, Infiltration, the three web attacks) cannot be measured reliably.
-- These are scores on the 2017 test network, not on your laptop. Even 0.33 % of normal flows would be a false alarm every few hundred connections, so live alerts will need a confidence threshold (next step).
+- These are scores on the 2017 test network, not on your laptop. Even 0.33 % of normal flows would be a false alarm every few hundred connections.
 
 The first training run failed: its training loss went up instead of down. It is kept in [docs/ML_RESULTS_RUN1.md](docs/ML_RESULTS_RUN1.md), and the fix is Change 1 in the training plan.
+
+### ML alerts (`--ml`)
+
+```powershell
+.venv\Scripts\python.exe -m nids read demo.pcap --ml
+.venv\Scripts\python.exe -m nids live --iface "Wi-Fi" --ml
+```
+
+Every finished connection (CIC-IDS2017-style flow with 2 or more packets) goes to the time-split model. If the model's attack probability is at least **0.9** (`--ml-threshold` changes it), an `ml_flow` alert names the most likely attack type. There is one alert per source, destination and attack type every 60 s; the flows in between are counted in the next alert. `--model FILE` uses another model file. The rules were written down before the code: [docs/LIVE_SCORING.md](docs/LIVE_SCORING.md).
+
+On the demo capture (2026-12-26), the model scored 173 flows and **flagged none**, while the four rule-based alerts fired as before:
+
+```
+ML: 173 flows scored with cicids2017_hgb_time.joblib (threshold 0.9); 0 flagged; 0 ML alerts
+```
+
+The demo's 100 port-scan probes got an attack probability of 0.57 (most likely class: Portscan), below the threshold. Except for timing, they look like the dataset's scans. The demo answers each probe after 1 ms; the dataset's scans were answered within about 50 µs on a wired lab network. So the model relies on that network's timing, and a real scan over Wi-Fi may also be missed (not tested yet). The rule-based `port_scan` detector catches it either way. Neither the threshold nor the demo was changed to make the model look better.
+
+How the threshold changes recall and false alarms on the 2017 test network is in [docs/ML_THRESHOLDS.md](docs/ML_THRESHOLDS.md). That page is descriptive only, because that test set had already been used. Live capture with `--ml` has not been tried yet (it needs Npcap).
 
 ## How it works
 
@@ -181,6 +202,7 @@ nids/alerts.py          console line + alerts.jsonl
 nids/flows.py           (with --flows) packets -> flows -> one CSV row per flow
 nids/cicflows.py        (with --flows --flow-format cic) the same, CIC-IDS2017 style
 nids/train.py           (python -m nids train) CIC-IDS2017 CSVs -> model in models/
+nids/ml.py              (with --ml) finished CIC flows -> model -> ml_flow alerts
 ```
 
 - `nids/packet.py`: `PacketInfo` and the TCP flag constants. The detectors never touch Scapy, so they are easy to test.
@@ -194,7 +216,7 @@ nids/train.py           (python -m nids train) CIC-IDS2017 CSVs -> model in mode
 .venv\Scripts\python.exe -m pytest
 ```
 
-82 tests (passing on 2026-12-26). They need no network and no Npcap.
+94 tests (passing on 2026-12-26). They need no network and no Npcap.
 
 ## Limitations
 
@@ -202,17 +224,18 @@ nids/train.py           (python -m nids train) CIC-IDS2017 CSVs -> model in mode
 - `syn_flood` counts SYNs only; a very busy server can trigger it.
 - `arp_spoof` also fires for harmless MAC changes (a device that got a new IP address, a replaced router).
 - It sees only the traffic that reaches your laptop's network adapter.
+- The ML model learned from a 2017 wired lab network. It relies on that network's timing and has not been measured on a home network.
 - It is a learning project, not a replacement for tools such as Suricata or Zeek.
 
 ## Roadmap
 
 1. ~~Setup~~
 2. ~~Rule-based detector~~
-3. Machine learning (in progress):
+3. ~~Machine learning~~ (live capture with `--ml` not tried yet):
    - ~~Flow builder and flow features (`--flows`)~~
    - ~~CIC-IDS2017-compatible flows (`--flow-format cic`)~~
    - ~~Train a model on a public dataset: the corrected CIC-IDS2017~~ (`python -m nids train`; [plan](docs/TRAINING_PLAN.md), [results](docs/ML_RESULTS.md), [dataset notes](docs/DATASET_CICIDS2017.md))
-   - Score flows live and raise ML alerts next to the rule alerts.
+   - ~~Score flows and raise ML alerts next to the rule alerts~~ (`--ml`; [rules and results](docs/LIVE_SCORING.md))
 4. Dashboard (Streamlit or Flask).
 
 ## Privacy

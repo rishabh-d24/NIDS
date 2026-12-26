@@ -37,6 +37,24 @@ Written 2026-12-26, before the scoring code and before any threshold numbers wer
 
 After the code is written, the effect of the threshold is computed once on the time split's test set: attack recall and false-alarm rate for thresholds 0.5, 0.7, 0.9, 0.95 and 0.99. That test set was already used in run 2, so these numbers are **descriptive only**: the default of 0.9 stays as fixed above, whatever they show. They are there to help you choose a threshold for your own network, where only your own traffic can tell you how many false alarms you get.
 
+## Results (2026-12-26, after the code was committed in 8d934f5)
+
+**Demo capture** (`python -m nids read demo.pcap --ml`, synthetic traffic from `nids/demo.py`):
+- 173 flows scored; **0 flagged, 0 ML alerts**. The four rule-based alerts fire as before. The SYN flood's 300 one-packet flows are not scored, and ARP is not a flow.
+- The 100 port-scan probes all get an attack probability of **0.572**, with Portscan as the most likely class, so they stay below the 0.9 threshold. The other demo flows get at most 0.0007.
+- Why, from a comparison with the training data:
+  - Apart from timing, the probes look like the dataset's Portscan flows: 1 packet each way, SYN, RST and ACK counts of 1, as in 99.26 % of the 159,066 Portscan flows.
+  - The timing differs. The demo answers each probe after 1,000 µs; the dataset's probes were answered within 42–61 µs (quartiles, median 47 µs) on the wired test network.
+  - So the model relies on the timing of that network. A real scan over Wi-Fi, where replies take milliseconds, may be scored low as well (UNVERIFIED: no real scan was captured). The rule-based `port_scan` detector does not depend on timing and still catches it.
+- The threshold and the demo were not changed because of this.
+
+**Threshold effects** on the time split's test set (descriptive, see [ML_THRESHOLDS.md](ML_THRESHOLDS.md)):
+- With this page's rule at 0.9, there are 1,562 false alarms (0.33 %), and 99.32 % of attack flows are flagged.
+- At 0.99 there would be 168 false alarms (0.04 %), with 99.17 % of attacks flagged.
+- Most false alarms are flows the model is very sure about: between 0.95 and 0.99 the count barely moves.
+- Using these numbers to pick a new default would tune on a test set that has already been used; any change of the default goes under Changes, with that said.
+- Reproduction check: the saved model gives the same 1,570 false alarms as run 2 under the run's own rule (most likely class).
+
 ## What this cannot show
 
 - How many false alarms you get on your own network. Normal traffic there differs from the 2017 test network.
