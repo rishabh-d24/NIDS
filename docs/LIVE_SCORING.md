@@ -60,10 +60,16 @@ After the code is written, the effect of the threshold is computed once on the t
 - **0 flows flagged, 0 ML alerts**, and 0 rule-based alerts. The highest attack probability of any flow was 0.0166 (median 0.0; 99th percentile 0.0021), so no threshold from 0.5 to 0.99 would have flagged one.
 - What this does and does not show: all of this traffic was normal, so any flag would have been a false alarm. But 118 flows is a small sample. 0 false alarms out of 118 means the false-alarm rate on this network is probably below about 2.5 % (the "rule of three": 3 ÷ 118, a rough 95 % upper bound). It cannot yet show whether the rate is near the 0.33 % measured on the 2017 test network. A longer capture would narrow that down.
 
+**Live capture, port scan from the owner's own VM** (2026-12-27). Set-up: Ubuntu 26.04 in WSL 2 (WSL 3.0.5) on the same laptop, default NAT networking, so the scan stayed on the virtual network inside the laptop. Capture on the laptop's side of that network: `live --iface "Hyper-V Virtual Ethernet Adapter" --duration 600 --ml --flows ... --flow-format cic`. During the capture the owner ran, in Ubuntu, `sudo nmap -sS -Pn -T4 -p 1-1000 <laptop's WSL address>` (nmap 7.98). Windows Firewall was on (Public profile).
+- 2,143 packets (TCP 2,000, UDP 100, ARP 42, other 1). The 2,000 TCP packets are the scan: 2 SYN probes for each of the 1,000 ports (nmap retries an unanswered probe). The laptop answered none of them, because the firewall drops unsolicited connection attempts.
+- **Rule-based detector: caught it.** One `port_scan` alert (25 different ports within 10 s, the default threshold). The rule raises at most one alert per pair of addresses per 60 s.
+- **ML model: did not see it.** Every probe became a one-packet flow (2,001 one-packet flows in all), and one-packet flows are not written or scored, as in CIC-IDS2017. Each retry made its own flow, so nmap must have sent it from a different source port (inferred: a retry from the same port would have made a 2-packet flow). The model scored only the 50 flows with 2 or more packets, all UDP background traffic from Ubuntu: 0 flagged, highest attack probability 0.0.
+- What this shows: against a host whose firewall drops probes, the ML scoring as built cannot see a SYN scan, so the rule-based detector is the one that catches it. Scoring one-packet flows would not be a quick fix, because the model never saw such flows in training (the dataset has none). Still untested: a scan of a host that answers (closed ports reply with RST, which gives 2-packet flows the model can score), and any other attack type.
+
 ## What this cannot show
 
 - The false-alarm rate on your own network with any precision; so far only one 5-minute capture (above).
-- Whether a real attack on your network is caught: no attack has been run against the laptop live yet (planned: a port scan from the owner's own virtual machine).
+- Whether the ML model catches a live scan of a host that answers, or any live attack other than the firewalled port scan above.
 
 ## Changes
 

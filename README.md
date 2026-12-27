@@ -188,7 +188,23 @@ The demo's 100 port-scan probes got an attack probability of 0.57 (most likely c
 
 How the threshold changes recall and false alarms on the 2017 test network is in [docs/ML_THRESHOLDS.md](docs/ML_THRESHOLDS.md). That page is descriptive only, because that test set had already been used.
 
-**First live test** (2026-12-26, 5 minutes of normal use on the owner's Wi-Fi): 118 connections scored, **0 flagged** (highest attack probability 0.017), 0 rule alerts. That is too few connections to measure the false-alarm rate closely: it shows only that the rate is probably below about 2.5 %. No attack has been tried live yet. Details: [docs/LIVE_SCORING.md](docs/LIVE_SCORING.md).
+**First live test** (2026-12-26, 5 minutes of normal use on the owner's Wi-Fi): 118 connections scored, **0 flagged** (highest attack probability 0.017), 0 rule alerts. That is too few connections to measure the false-alarm rate closely: it shows only that the rate is probably below about 2.5 %.
+
+**Live port scan** (2026-12-27, `nmap -sS` of 1,000 ports from Ubuntu in WSL on the same laptop, Windows Firewall on): the rule-based detector raised a `port_scan` alert; **the ML model did not see the scan**. The firewall answered none of the 2,000 probes, so each one is a one-packet flow, and one-packet flows are not scored (CIC-IDS2017 has none to learn from). Details: [docs/LIVE_SCORING.md](docs/LIVE_SCORING.md).
+
+### Try a port scan on your own laptop
+
+Scan only machines you own. A Linux VM in WSL 2 keeps the scan on a virtual network inside your laptop:
+
+1. Install Ubuntu (`wsl --install -d Ubuntu`) and, inside it, nmap (`sudo apt install -y nmap`). If WSL fails with `Wsl/Service/E_UNEXPECTED`, run `wsl --update` first.
+2. In Ubuntu, `ip route show default` shows your laptop's WSL address (`default via <address>`).
+3. In PowerShell, start a capture on the laptop's side of the WSL network:
+
+   ```powershell
+   .venv\Scripts\python.exe -m nids live --iface "Hyper-V Virtual Ethernet Adapter" --duration 600 --ml --flows data/live/flows_scan.csv --flow-format cic --alerts data/live/alerts_scan.jsonl
+   ```
+
+4. In Ubuntu, scan that one address: `sudo nmap -sS -Pn -T4 -p 1-1000 <address>`.
 
 ## How it works
 
@@ -226,14 +242,15 @@ nids/ml.py              (with --ml) finished CIC flows -> model -> ml_flow alert
 - `syn_flood` counts SYNs only; a very busy server can trigger it.
 - `arp_spoof` also fires for harmless MAC changes (a device that got a new IP address, a replaced router).
 - It sees only the traffic that reaches your laptop's network adapter.
-- The ML model learned from a 2017 wired lab network. It relies on that network's timing and has not been measured on a home network.
+- The ML model learned from a 2017 wired lab network. It relies on that network's timing and has been tried on a home network only briefly (5 minutes of normal traffic, one port scan).
+- The ML model scores only flows with 2 or more packets. Probes that a firewall drops are one-packet flows, so it cannot see a scan of a firewalled host; the `port_scan` rule can.
 - It is a learning project, not a replacement for tools such as Suricata or Zeek.
 
 ## Roadmap
 
 1. ~~Setup~~
 2. ~~Rule-based detector~~
-3. ~~Machine learning~~ (tried live on normal traffic only; a live attack test is still to do):
+3. ~~Machine learning~~ (tried live on 5 minutes of normal traffic and one firewalled port scan):
    - ~~Flow builder and flow features (`--flows`)~~
    - ~~CIC-IDS2017-compatible flows (`--flow-format cic`)~~
    - ~~Train a model on a public dataset: the corrected CIC-IDS2017~~ (`python -m nids train`; [plan](docs/TRAINING_PLAN.md), [results](docs/ML_RESULTS.md), [dataset notes](docs/DATASET_CICIDS2017.md))
