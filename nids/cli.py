@@ -153,9 +153,25 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Config error: {e}", file=sys.stderr)
         return 2
 
-    engine = Engine.from_config(config)
-    console = None if args.quiet else sys.stdout
     live = args.command == "live"
+    own = frozenset()
+    if live and config.syn_flood.ignore_own_traffic:
+        # Only live capture knows which addresses are "this computer"; a file may come
+        # from anywhere, so `read` counts every connection attempt.
+        from nids.capture import own_addresses
+        try:
+            own = own_addresses()
+        except Exception:  # Scapy may be unable to list interfaces (for example without Npcap)
+            own = frozenset()
+        if own:
+            print(f"SYN flood rule: connection attempts sent by this computer are not counted "
+                  f"(addresses found: {len(own)}).", flush=True)
+        else:
+            print("Warning: could not read this computer's addresses, so the SYN flood rule "
+                  "also counts its own connection attempts.", file=sys.stderr)
+
+    engine = Engine.from_config(config, own_addresses=own)
+    console = None if args.quiet else sys.stdout
     # Live: end flows that reached the 120 s timeout without waiting for their next packet.
     sweep = 5.0 if live else None
     flow_table = None

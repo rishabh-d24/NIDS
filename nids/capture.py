@@ -9,7 +9,8 @@ This module only listens. It never sends packets.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+import ipaddress
+from collections.abc import Callable, Iterable, Iterator
 
 from scapy.config import conf
 from scapy.layers.inet import ICMP, IP, TCP, UDP
@@ -94,6 +95,31 @@ def sniff_live(handle: Callable[[PacketInfo], None], iface: str | None = None,
 
     sniff(iface=iface, filter=bpf_filter, prn=on_packet, store=False, count=count,
           timeout=duration)
+
+
+def own_addresses(interfaces: Iterable | None = None) -> frozenset[str]:
+    """This computer's IP addresses (IPv4 and IPv6), from Scapy's list of interfaces.
+
+    Read when a live capture starts; an address the computer gets later (for
+    example on another Wi-Fi network) is not in it. Addresses are in the
+    compressed form Scapy uses for packet addresses, without a "%zone" suffix;
+    unspecified addresses (0.0.0.0, ::) are left out. `interfaces` is for tests:
+    objects with an `ips` mapping {4: [...], 6: [...]}, like Scapy's.
+    """
+    if interfaces is None:
+        interfaces = conf.ifaces.values() if conf.ifaces else ()
+    found = set()
+    for iface in interfaces:
+        ips = getattr(iface, "ips", None) or {}
+        for version in (4, 6):
+            for text in ips.get(version, ()):
+                try:
+                    ip = ipaddress.ip_address(str(text).split("%")[0])
+                except ValueError:
+                    continue
+                if not ip.is_unspecified:
+                    found.add(ip.compressed)
+    return frozenset(found)
 
 
 def list_interfaces() -> str:

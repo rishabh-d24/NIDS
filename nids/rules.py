@@ -10,7 +10,7 @@ floods, ARP spoofing on a home network) and will miss slow or careful ones.
 from __future__ import annotations
 
 from collections import OrderedDict, deque
-from collections.abc import Hashable
+from collections.abc import Hashable, Iterable
 
 from nids.alerts import Alert
 from nids.packet import ARP_REPLY, ARP_REQUEST, PacketInfo
@@ -127,6 +127,10 @@ class Detector:
     def prune(self, now: float) -> None:
         """Drop state that has aged out of every window."""
 
+    def notes(self) -> list[str]:
+        """Extra lines for the summary at the end of a run (usually none)."""
+        return []
+
 
 class PortScanDetector(Detector):
     """One host probing many different ports on another host in a short time.
@@ -197,20 +201,31 @@ class SynFloodDetector(Detector):
 
     This only counts SYNs. It does not check whether the handshakes were
     completed, so a very busy server could also trigger it.
+
+    SYNs sent from an address in `ignore_sources` are not counted. Live
+    capture passes this computer's own addresses: connection attempts the
+    computer makes itself are not a flood against it. (On 2026-12-27 a burst
+    of unanswered DNS connection attempts from the laptop to two addresses on
+    its home network, each SYN sent again and again, set this rule off.)
     """
 
     name = "syn_flood"
 
     def __init__(self, threshold: int = 200, window_seconds: float = 5.0,
-                 cooldown_seconds: float = 60.0):
+                 cooldown_seconds: float = 60.0, ignore_sources: Iterable[str] = ()):
         self.threshold = threshold
         self.window = window_seconds
+        self.ignore_sources = frozenset(ignore_sources)
+        self.ignored = 0  # SYNs not counted because they came from ignore_sources
         self._syns = WindowCounter(window_seconds)
         self._sources = WindowDistinct(window_seconds)
         self._cooldown = Cooldown(cooldown_seconds)
 
     def process(self, p: PacketInfo) -> list[Alert]:
         if not p.is_syn or p.dst_ip is None or p.dst_port is None:
+            return []
+        if p.src_ip in self.ignore_sources:
+            self.ignored += 1
             return []
         target = (p.dst_ip, p.dst_port)
         count = self._syns.add(target, p.ts)
@@ -230,6 +245,14 @@ class SynFloodDetector(Detector):
         self._syns.prune(now)
         self._sources.prune(now)
         self._cooldown.prune(now)
+
+    def notes(self) -> list[str]:
+        if not self.ignored:
+            return []
+        n = self.ignored
+        if n == 1:
+            return ["SYN flood rule: 1 connection attempt sent by this computer was not counted"]
+        return [f"SYN flood rule: {n} connection attempts sent by this computer were not counted"]
 
 
 class IcmpFloodDetector(Detector):

@@ -154,6 +154,54 @@ def test_syn_ack_is_not_counted_as_syn():
     assert run(det, packets) == []
 
 
+def own_dns_retries(src, dst, n=250):
+    """This computer's own DNS connection attempts to its router, nobody answering, so
+    each SYN is sent three times (what set the rule off in a live capture on 2026-12-27)."""
+    return [PacketInfo(ts=i * 0.01, proto="tcp", src_ip=src, dst_ip=dst, src_port=50000 + i // 3,
+                       dst_port=53, tcp_flags=SYN, ip_version=6 if ":" in src else 4)
+            for i in range(n)]
+
+
+def test_own_connection_attempts_count_when_no_addresses_are_given():
+    det = SynFloodDetector(threshold=200, window_seconds=5)  # as in `read`
+    alerts = run(det, own_dns_retries("10.0.0.10", "10.0.0.1"))
+    assert len(alerts) == 1 and alerts[0].src_ip == "10.0.0.10"
+
+
+def test_syn_flood_does_not_count_this_computers_own_connection_attempts():
+    det = SynFloodDetector(threshold=200, window_seconds=5,
+                           ignore_sources={"10.0.0.10", "fd00::10"})
+    packets = own_dns_retries("10.0.0.10", "10.0.0.1") + own_dns_retries("fd00::10", "fd00::1")
+    assert run(det, packets) == []
+    assert det.ignored == 500
+    assert det.notes() == ["SYN flood rule: 500 connection attempts sent by this computer "
+                           "were not counted"]
+
+
+def test_one_skipped_attempt_is_reported_in_the_singular():
+    det = SynFloodDetector(ignore_sources={"10.0.0.10"})
+    run(det, own_dns_retries("10.0.0.10", "10.0.0.1", n=1))
+    assert det.notes() == ["SYN flood rule: 1 connection attempt sent by this computer "
+                           "was not counted"]
+
+
+def test_syn_flood_against_this_computer_is_still_caught():
+    det = SynFloodDetector(threshold=200, window_seconds=5, ignore_sources={"10.0.0.10"})
+    syns = [tcp(i * 0.01, f"203.0.113.{i % 50 + 1}", "10.0.0.10", 80, sport=1024 + i)
+            for i in range(250)]
+    alerts = run(det, syns)
+    assert len(alerts) == 1 and alerts[0].dst_ip == "10.0.0.10"
+    assert det.ignored == 0 and det.notes() == []
+
+
+def test_only_the_own_share_of_a_mixed_burst_is_skipped():
+    det = SynFloodDetector(threshold=200, window_seconds=5, ignore_sources={"10.0.0.10"})
+    own = own_dns_retries("10.0.0.10", "10.0.0.1", n=150)
+    others = [tcp(i * 0.01, "10.0.0.66", "10.0.0.1", 53, sport=2000 + i) for i in range(199)]
+    assert run(det, own + others) == []  # 199 from others, under the threshold
+    assert len(run(det, [tcp(1.99, "10.0.0.66", "10.0.0.1", 53, sport=3000)])) == 1
+
+
 # --- ICMP flood ------------------------------------------------------------
 
 def test_icmp_flood_counts_echo_requests_only():

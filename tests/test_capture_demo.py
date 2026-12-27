@@ -8,7 +8,8 @@ from scapy.layers.l2 import ARP, Ether
 from scapy.packet import Raw
 from scapy.utils import wrpcap
 
-from nids.capture import from_scapy, read_pcap
+import nids.capture
+from nids.capture import from_scapy, own_addresses, read_pcap
 from nids.cli import main
 from nids.engine import Engine
 from nids.config import Config
@@ -244,12 +245,88 @@ def test_live_path_with_a_stand_in_for_scapy_sniff(tmp_path, monkeypatch, capsys
             kwargs["prn"](pkt)
 
     monkeypatch.setattr(scapy.sendrecv, "sniff", fake_sniff)
+    # This computer's addresses: none of the demo's, so the demo gives its usual 4 alerts.
+    monkeypatch.setattr(nids.capture, "own_addresses", lambda: frozenset({"192.0.2.250"}))
     flows = tmp_path / "flows_live.csv"
     assert main(["live", "--duration", "2.5", "--no-alerts", "--quiet", "--flows", str(flows),
                  "--flow-format", "cic"]) == 0
     assert seen["timeout"] == 2.5 and seen["store"] is False
     out = capsys.readouterr().out
     assert "Alerts: 4" in out and "Flows written: 173" in out
+    assert "connection attempts sent by this computer are not counted (addresses found: 1)" in out
+
+
+def own_syn_packets(n=250):
+    """This computer (10.0.0.10) trying its router's DNS port again and again, unanswered."""
+    packets = []
+    for i in range(n):
+        pkt = captured(ETH / IP(src="10.0.0.10", dst="10.0.0.1")
+                       / TCP(sport=50000 + i // 3, dport=53, flags="S"), ts=100.0 + i * 0.01)
+        packets.append(pkt)
+    return packets
+
+
+def live_run(monkeypatch, capsys, packets, *args, own=frozenset({"10.0.0.10"})):
+    import scapy.sendrecv
+
+    def fake_sniff(**kwargs):
+        for pkt in packets:
+            kwargs["prn"](pkt)
+
+    monkeypatch.setattr(scapy.sendrecv, "sniff", fake_sniff)
+    monkeypatch.setattr(nids.capture, "own_addresses", lambda: own)
+    assert main(["live", "--no-alerts", "--quiet", *args]) == 0
+    return capsys.readouterr()
+
+
+def test_live_does_not_count_this_computers_own_connection_attempts(monkeypatch, capsys):
+    out = live_run(monkeypatch, capsys, own_syn_packets()).out
+    assert "Alerts: 0" in out
+    assert "SYN flood rule: 250 connection attempts sent by this computer were not counted" in out
+
+
+def test_live_counts_them_when_the_setting_is_off(tmp_path, monkeypatch, capsys):
+    config = tmp_path / "config.toml"
+    config.write_text("[syn_flood]\nignore_own_traffic = false\n", encoding="utf-8")
+    out = live_run(monkeypatch, capsys, own_syn_packets(), "--config", str(config)).out
+    assert "Alerts: 1 (syn_flood 1)" in out
+    assert "not counted" not in out
+
+
+def test_live_warns_when_it_cannot_find_this_computers_addresses(monkeypatch, capsys):
+    result = live_run(monkeypatch, capsys, own_syn_packets(), own=frozenset())
+    assert "Alerts: 1 (syn_flood 1)" in result.out
+    assert "could not read this computer's addresses" in result.err
+
+
+def test_read_counts_every_connection_attempt(tmp_path, monkeypatch, capsys):
+    # A file may come from another computer: `read` never looks up this computer's addresses.
+    monkeypatch.setattr(nids.capture, "own_addresses", lambda: frozenset({"10.0.0.10"}))
+    pcap = tmp_path / "own.pcap"
+    wrpcap(str(pcap), own_syn_packets())
+    assert main(["read", str(pcap), "--alerts", "", "--quiet"]) == 0
+    assert "Alerts: 1 (syn_flood 1)" in capsys.readouterr().out
+
+
+class FakeIface:
+    def __init__(self, v4=(), v6=()):
+        self.ips = {4: list(v4), 6: list(v6)}
+
+
+def test_own_addresses_from_interface_list():
+    interfaces = [FakeIface(v4=["10.0.0.10", "0.0.0.0"], v6=["fe80::10%12", "FD00:0:0:0:0:0:0:10"]),
+                  FakeIface(v4=["127.0.0.1"], v6=["::1", "::"]),
+                  FakeIface(v4=["not an address"]),
+                  object()]  # an interface without addresses
+    assert own_addresses(interfaces) == {"10.0.0.10", "fe80::10", "fd00::10", "127.0.0.1", "::1"}
+
+
+def test_own_addresses_on_this_machine_are_well_formed():
+    import ipaddress
+
+    for address in own_addresses():  # whatever this machine has; may be empty
+        ip = ipaddress.ip_address(address)
+        assert ip.compressed == address and not ip.is_unspecified
 
 
 def test_live_duration_must_be_positive():

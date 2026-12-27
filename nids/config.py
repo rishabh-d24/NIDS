@@ -19,6 +19,8 @@ class SynFloodConfig:
     threshold: int = 200
     window_seconds: float = 5.0
     cooldown_seconds: float = 60.0
+    # Live capture: do not count connection attempts sent by this computer itself.
+    ignore_own_traffic: bool = True
 
 
 @dataclass(frozen=True)
@@ -64,6 +66,10 @@ def load_config(path: str | Path | None) -> Config:
         for key, value in values.items():
             if key not in allowed:
                 raise ConfigError(f"unknown setting '{key}' in [{section}] of {path}")
+            if isinstance(allowed[key].default, bool):
+                if not isinstance(value, bool):
+                    raise ConfigError(f"[{section}] {key} must be true or false, got {value!r}")
+                continue
             if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
                 raise ConfigError(f"[{section}] {key} must be a positive number, got {value!r}")
             if key == "threshold" and not isinstance(value, int):

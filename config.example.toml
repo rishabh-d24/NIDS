@@ -15,6 +15,10 @@ cooldown_seconds = 60
 threshold = 200
 window_seconds = 5
 cooldown_seconds = 60
+# Live capture: do not count connection attempts sent by this computer itself
+# (its own programs connecting out are not a flood against it). Set to false
+# to count them too. Reading a file always counts every attempt.
+ignore_own_traffic = true
 
 [icmp_flood]
 # This many pings (ICMP echo requests) to one IP ...

@@ -13,7 +13,7 @@ A learning project: a Python program that watches the network traffic of your ow
 | Rule | What it looks for | Default (change in `config.toml`) |
 |---|---|---|
 | `port_scan` | One host probing many different ports on another host (TCP SYN/FIN/NULL/Xmas probes, and UDP packets that are not replies) | 25 ports within 10 s |
-| `syn_flood` | Very many TCP connection attempts to one IP and port | 200 SYNs within 5 s |
+| `syn_flood` | Very many TCP connection attempts to one IP and port (in live capture, not counting those your laptop sends itself) | 200 SYNs within 5 s |
 | `icmp_flood` | Very many pings to one IP (IPv4 and IPv6) | 100 echo requests within 5 s |
 | `arp_spoof` | An IP address that suddenly answers from a different MAC address (for example someone pretending to be your router) | any change |
 
@@ -229,6 +229,8 @@ How the threshold changes recall and false alarms on the 2017 test network is in
 
 **Live port scan** (2026-12-27, `nmap -sS` of 1,000 ports from Ubuntu in WSL on the same laptop, Windows Firewall on): the rule-based detector raised a `port_scan` alert; **the ML model did not see the scan**. The firewall answered none of the 2,000 probes, so each one is a one-packet flow, and one-packet flows are not scored (CIC-IDS2017 has none to learn from). Details: [docs/LIVE_SCORING.md](docs/LIVE_SCORING.md).
 
+**A SYN flood false alarm, fixed** (2026-12-27): during a 2-minute capture that the owner made to watch a visit to google.com, `syn_flood` raised a high-severity alert. The "flood" came from the laptop itself: at least 230 DNS connection attempts (TCP port 53) to two addresses on the home network, one IPv4 and one IPv6. Nothing answered them, so the laptop sent its SYNs again (2 to 6 per attempt in the flows file, which leaves out attempts with a single packet), and 200 SYNs fell within 5 seconds. Which program made them is not known. Since then, `live` reads the laptop's own addresses when it starts, and `syn_flood` does not count connection attempts sent from them; a flood aimed *at* the laptop still counts. It prints `SYN flood rule: connection attempts sent by this computer are not counted (addresses found: N)` at the start and, in the summary, how many it skipped. `read` still counts every attempt, because a capture file may come from another computer. To count your own attempts too, set `ignore_own_traffic = false` under `[syn_flood]` in `config.toml`. Checked on the laptop the same day: a 20-second Wi-Fi capture during one HTTPS request from the laptop gave 641 packets, 0 alerts and 1 skipped connection attempt (16 of the laptop's addresses found).
+
 ### Try a port scan on your own laptop
 
 Scan only machines you own. A Linux VM in WSL 2 keeps the scan on a virtual network inside your laptop:
@@ -273,12 +275,12 @@ nids/dashboard_static/  the page: index.html, app.css, app.js (draws the charts 
 .venv\Scripts\python.exe -m pytest
 ```
 
-134 tests (passing on 2026-12-27). They need no network and no Npcap.
+150 tests (passing on 2026-12-27). They need no network and no Npcap.
 
 ## Limitations
 
 - Simple thresholds catch noisy attacks; slow scans (for example one port every few seconds) stay below them.
-- `syn_flood` counts SYNs only; a very busy server can trigger it.
+- `syn_flood` counts SYNs only; a very busy server can trigger it. In live capture it skips the laptop's own connection attempts, so it would not notice the laptop itself flooding another computer (for example malware on it), unless `ignore_own_traffic = false`. It reads the laptop's addresses once, at the start: after joining another network, restart the capture.
 - `arp_spoof` also fires for harmless MAC changes (a device that got a new IP address, a replaced router).
 - It sees only the traffic that reaches your laptop's network adapter.
 - The ML model learned from a 2017 wired lab network. It relies on that network's timing and has been tried on a home network only briefly (5 minutes of normal traffic, one port scan).
