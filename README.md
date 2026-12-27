@@ -97,6 +97,7 @@ Then open the address it prints, `http://127.0.0.1:8050/`. Press Ctrl+C to stop 
 - **Private:** it listens on `127.0.0.1` only (no other computer can open it), answers only requests addressed to `127.0.0.1` or `localhost`, and loads nothing from the internet. It only reads the files.
 - **No extra packages:** it uses Python's built-in web server, and the page draws its own charts.
 - `--port 8051` if 8050 is busy. It follows your system's light or dark mode.
+- **Tried live** (2026-12-27): open next to a capture on the WSL adapter while the owner ran the `nmap` scan below from Ubuntu. Both `port_scan` alerts (60 s apart, the rule's cooldown) appeared within the 5-second refresh, without reloading the page. That test also found that `--flows` files were not saved during `live` until about 8 KB of rows had piled up; flows are now written to disk as each one ends.
 
 Try it on the demo capture:
 
@@ -260,7 +261,7 @@ nids/dashboard_static/  the page: index.html, app.css, app.js (draws the charts 
 .venv\Scripts\python.exe -m pytest
 ```
 
-128 tests (passing on 2026-12-27). They need no network and no Npcap.
+130 tests (passing on 2026-12-27). They need no network and no Npcap.
 
 ## Limitations
 

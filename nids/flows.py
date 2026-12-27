@@ -296,14 +296,21 @@ class FlowWriter:
         self._writer = csv.DictWriter(self._file, fieldnames=self.columns)
         if not has_rows:
             self._writer.writeheader()
+            self._file.flush()
 
     def write(self, flows: Iterable) -> None:
-        """Write each flow's record(); any object with a record() method works."""
+        """Write each flow's record(); any object with a record() method works.
+
+        Flushed at once, so other programs (the dashboard) see the rows during `live`.
+        """
+        before = self.count
         for flow in flows:
             row = {k: round(v, 6) if isinstance(v, float) else v
                    for k, v in flow.record().items()}
             self._writer.writerow(row)
             self.count += 1
+        if self.count != before:
+            self._file.flush()
 
     def close(self) -> None:
         if not self._file.closed:

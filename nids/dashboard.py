@@ -186,6 +186,8 @@ def summarize_flows(path: str | Path) -> dict:
     with open(path, newline="", encoding="utf-8", errors="replace") as f:
         reader = csv.DictReader(f)
         header = reader.fieldnames or []
+        if not header:  # just created by --flows, no header yet
+            return {"format": None, "total": 0, "by_protocol": [], "top_ports": []}
         if "proto" in header and "dst_port" in header:
             fmt, proto_col, port_col = "basic", "proto", "dst_port"
         elif "Protocol" in header and "Dst Port" in header:

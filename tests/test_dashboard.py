@@ -129,6 +129,32 @@ def test_flows_summary_basic_and_cic(tmp_path):
     assert s["top_ports"] == [{"name": "tcp/22", "count": 1}, {"name": "udp/53", "count": 1}]
 
 
+def test_flows_summary_of_a_file_without_header_yet(tmp_path):
+    empty = tmp_path / "flows.csv"
+    empty.write_text("", encoding="utf-8")  # as a capture leaves it before its first write
+    assert dashboard.summarize_flows(empty) == {"format": None, "total": 0, "by_protocol": [],
+                                                "top_ports": []}
+    data = dashboard.Dashboard(tmp_path / "a.jsonl", empty).data()
+    assert data["flows"]["exists"] is True and data["flows"]["error"] is None
+
+
+def test_flow_writer_rows_are_visible_before_close(tmp_path):
+    """The dashboard reads the flows file while `live` is still writing it."""
+    path = tmp_path / "flows.csv"
+
+    class Row:
+        def record(self):
+            return {"proto": "udp", "dst_port": 53}
+
+    writer = flows.FlowWriter(path)
+    try:
+        assert path.read_text(encoding="utf-8").startswith("start_time,")  # header flushed
+        writer.write([Row(), Row()])
+        assert dashboard.summarize_flows(path)["total"] == 2  # rows flushed, file still open
+    finally:
+        writer.close()
+
+
 def test_flows_summary_rejects_other_csv(tmp_path):
     other = tmp_path / "other.csv"
     other.write_text("a,b\n1,2\n", encoding="utf-8")

@@ -266,7 +266,10 @@ function drawTiles(a, flows) {
     tile("Low", a.by_severity.low, { severity: "low" }),
     tile("ML alerts", mlCount, { note: "rule ml_flow" }),
   ];
-  if (flows) items.push(tile("Flows", flows.total, { note: flows.format ? `${flows.format} format` : "no file yet" }));
+  if (flows) {
+    const note = !flows.exists ? "no file yet" : flows.format ? `${flows.format} format` : "none written yet";
+    items.push(tile("Flows", flows.total, { note }));
+  }
   tiles.replaceChildren(...items);
 }
 
