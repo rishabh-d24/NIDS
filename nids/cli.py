@@ -64,6 +64,10 @@ def build_parser() -> argparse.ArgumentParser:
     demo = sub.add_parser("demo", help="write a synthetic capture file with example attacks "
                                        "(nothing is sent on the network)")
     demo.add_argument("--out", default="demo.pcap", help="file to write (default: demo.pcap)")
+    demo.add_argument("--full", action="store_true",
+                      help="a longer, busier capture for the dashboard: 10 minutes of normal "
+                           "traffic and 16 attacks from several addresses (default: 1 minute, "
+                           "one attack of each kind)")
 
     def add_common(p: argparse.ArgumentParser) -> None:
         p.add_argument("--config", help="TOML file with thresholds (see config.example.toml)")
@@ -136,9 +140,10 @@ def main(argv: list[str] | None = None) -> int:
         return serve(args.alerts, args.flows, args.port)
 
     if args.command == "demo":
-        from nids.demo import write_demo_pcap
-        count = write_demo_pcap(args.out)
-        print(f"Wrote {count} synthetic packets to {args.out}")
+        from nids.demo import write_demo_pcap, write_full_demo_pcap
+        count = (write_full_demo_pcap if args.full else write_demo_pcap)(args.out)
+        kind = "10 minutes, 16 attacks" if args.full else "1 minute, 4 attacks"
+        print(f"Wrote {count} synthetic packets ({kind}) to {args.out}")
         print(f"Now try: python -m nids read {args.out}")
         return 0
 

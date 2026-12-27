@@ -147,6 +147,49 @@ def test_demo_capture_gives_one_alert_of_each_kind(tmp_path):
     assert by_rule["arp_spoof"].src_ip == ROUTER_IP
 
 
+def test_full_demo_gives_exactly_one_alert_per_attack(tmp_path):
+    from collections import Counter
+
+    from nids.demo import FULL_DEMO_ATTACKS, FULL_DEMO_SECONDS, START_TS, write_full_demo_pcap
+
+    path = tmp_path / "full.pcap"
+    write_full_demo_pcap(str(path))
+    infos = list(read_pcap(str(path)))
+    assert infos[-1].ts - START_TS < FULL_DEMO_SECONDS
+    engine = Engine.from_config(Config())
+    alerts = [a for info in infos for a in engine.process(info)]
+
+    # Every attack trips its rule within a few seconds, and the 10 minutes of normal
+    # traffic trip nothing.
+    expected = sorted((offset, rule) for offset, rule, _attack in FULL_DEMO_ATTACKS)
+    got = [(a.ts - START_TS, a.rule) for a in alerts]
+    assert len(got) == len(expected) == 16
+    for (t, rule), (offset, expected_rule) in zip(got, expected):
+        assert rule == expected_rule and 0 <= t - offset < 6
+    assert Counter(a.rule for a in alerts) == {"port_scan": 6, "syn_flood": 5, "icmp_flood": 3,
+                                                "arp_spoof": 2}
+    assert len({a.src_ip for a in alerts}) >= 6  # several attackers for the dashboard
+
+
+def test_short_demo_is_unchanged_by_the_full_one():
+    """The short demo's packets stay as they were (other tests and the README count on them)."""
+    from nids.demo import build_demo_packets
+
+    pkts = build_demo_packets()
+    assert len(pkts) == 1157
+    assert float(pkts[0].time) == 1767225600.4 and abs(float(pkts[-1].time) - 1767225654.0) < 1e-6
+
+
+def test_cli_demo_full(tmp_path, capsys):
+    pcap = tmp_path / "full.pcap"
+    alerts_file = tmp_path / "alerts.jsonl"
+    assert main(["demo", "--full", "--out", str(pcap)]) == 0
+    assert "(10 minutes, 16 attacks)" in capsys.readouterr().out
+    assert main(["read", str(pcap), "--alerts", str(alerts_file), "--quiet"]) == 0
+    assert "Alerts: 16" in capsys.readouterr().out
+    assert len(alerts_file.read_text(encoding="utf-8").splitlines()) == 16
+
+
 def test_cli_read_writes_alerts_file(tmp_path, capsys):
     pcap = tmp_path / "demo.pcap"
     alerts_file = tmp_path / "alerts.jsonl"

@@ -151,13 +151,28 @@ def time_range(first_ts: float, last_ts: float) -> str:
     return f"{first.strftime(TIME_FORMAT)} to {end}"
 
 
+MANY_SOURCES = "(many addresses)"
+NO_SOURCE = "(no address)"
+
+
+def _from_many(alert: dict) -> bool:
+    """A flood from several addresses: the rules then leave src_ip empty and count them."""
+    details = alert.get("details")
+    n = details.get("distinct_sources") if isinstance(details, dict) else None
+    return isinstance(n, int) and not isinstance(n, bool) and n > 1
+
+
+def source_name(alert: dict) -> str:
+    return _text(alert.get("src_ip")) or (MANY_SOURCES if _from_many(alert) else NO_SOURCE)
+
+
 def alert_row(alert: dict) -> dict:
     return {
         "time": local_datetime(alert["ts"]).strftime(TIME_FORMAT),
         "rule": _text(alert.get("rule")) or "unknown",
         "severity": _text(alert.get("severity")).lower(),
         "message": _text(alert.get("message")),
-        "src_ip": _text(alert.get("src_ip")),
+        "src_ip": _text(alert.get("src_ip")) or (MANY_SOURCES if _from_many(alert) else ""),
         "dst_ip": _text(alert.get("dst_ip")),
     }
 
@@ -167,7 +182,7 @@ def summarize_alerts(alerts: list[dict]) -> dict:
     alerts = sorted(alerts, key=lambda a: a["ts"])
     by_rule = Counter(_text(a.get("rule")) or "unknown" for a in alerts)
     severity = Counter(_text(a.get("severity")).lower() for a in alerts)
-    sources = Counter(_text(a.get("src_ip")) or "(no address)" for a in alerts)
+    sources = Counter(source_name(a) for a in alerts)
     rules = rule_order(by_rule)
     return {
         "total": len(alerts),

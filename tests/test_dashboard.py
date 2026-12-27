@@ -54,6 +54,17 @@ def test_summary_counts_order_and_latest():
     assert s["time_range"].startswith(alerts[0]["time"][:19].replace("T", " ") + " to ")
 
 
+def test_floods_from_many_addresses_are_named_so():
+    flood = alert(10.0, rule="syn_flood", src=None)
+    flood["details"] = {"distinct_sources": 200}
+    single = alert(11.0, rule="syn_flood", src=None)
+    single["details"] = {"distinct_sources": True}  # not a count: stays "(no address)"
+    s = dashboard.summarize_alerts([flood, single, alert(12.0, src="10.0.0.5")])
+    assert {"name": "(many addresses)", "count": 1} in s["top_sources"]
+    assert {"name": "(no address)", "count": 1} in s["top_sources"]
+    assert [r["src_ip"] for r in s["latest"]] == ["10.0.0.5", "", "(many addresses)"]
+
+
 def test_latest_is_limited(monkeypatch):
     monkeypatch.setattr(dashboard, "LATEST_ALERTS", 3)
     s = dashboard.summarize_alerts([alert(float(i)) for i in range(10)])

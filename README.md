@@ -109,6 +109,16 @@ Try it on the demo capture:
 .venv\Scripts\python.exe -m nids dashboard --alerts data/alerts_demo.jsonl --flows data/flows_demo.csv
 ```
 
+For busier charts, use the **full demo** (`demo --full`): 10 minutes of synthetic normal traffic and 16 attacks from 8 different sources (6 port scans, 5 SYN floods, 3 ping floods, 2 ARP spoofs; two of them at the same time as another attack). Reading it gives exactly 16 alerts, one for each attack, and none for the normal traffic (checked by the tests). `read` adds to an existing alerts file, so use new file names, or delete the old files first:
+
+```powershell
+.venv\Scripts\python.exe -m nids demo --full --out data/full_demo.pcap
+.venv\Scripts\python.exe -m nids read data/full_demo.pcap --alerts data/alerts_full.jsonl --flows data/flows_full.csv
+.venv\Scripts\python.exe -m nids dashboard --alerts data/alerts_full.jsonl --flows data/flows_full.csv
+```
+
+Floods sent from many addresses at once show as "(many addresses)" under Top sources.
+
 ## Flows (input for machine learning)
 
 `--flows FILE` (with `read` or `live`) groups packets into **flows**: all packets of one conversation between two endpoints (IP + port, one protocol), in both directions. The host that sent the first packet is the source; its packets are "forward", the replies "backward". Each flow becomes one CSV row with 30 features:
@@ -263,7 +273,7 @@ nids/dashboard_static/  the page: index.html, app.css, app.js (draws the charts 
 .venv\Scripts\python.exe -m pytest
 ```
 
-130 tests (passing on 2026-12-27). They need no network and no Npcap.
+134 tests (passing on 2026-12-27). They need no network and no Npcap.
 
 ## Limitations
 
