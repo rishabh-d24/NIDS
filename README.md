@@ -2,7 +2,7 @@
 
 A learning project: a Python program that watches the network traffic of your own laptop and raises alerts for a few common attacks. It reads live traffic (with Npcap on Windows) or saved capture files (`.pcap`, `.pcapng`).
 
-**Status:** rule-based detection works (steps 1–2 of the roadmap below), and it can record every connection with 30 features, the input for machine learning (step 3, in progress). No model is trained yet, and there is no dashboard yet.
+**Status:** all four roadmap steps are done: rule-based detection, flow recording, a machine-learning model trained on the public CIC-IDS2017 dataset (`--ml`), and a local dashboard in your web browser (`dashboard`). It has been tried live on the owner's laptop: 5 minutes of normal traffic and one port scan (see [ML alerts](#ml-alerts---ml)).
 
 > **Use it only on your own laptop and network.** Capturing other people's traffic, or scanning machines that are not yours, can be illegal. To test it, attack only a machine you control (for example a virtual machine scanning your own laptop).
 
@@ -80,6 +80,30 @@ One JSON object per line, easy to load in Python or pandas:
 
 ```json
 {"time": "2026-01-01T05:30:20+05:30", "ts": 1767225620.48, "rule": "port_scan", "severity": "medium", "message": "10.0.0.66 probed 25 different ports on 10.0.0.10 within 10 s", "src_ip": "10.0.0.66", "dst_ip": "10.0.0.10", "details": {"distinct_ports": 25, "window_seconds": 10.0}}
+```
+
+## Dashboard
+
+See the alerts file (and, if you like, a flows file) as charts and a table in your web browser:
+
+```powershell
+.venv\Scripts\python.exe -m nids dashboard --alerts alerts.jsonl --flows flows.csv
+```
+
+Then open the address it prints, `http://127.0.0.1:8050/`. Press Ctrl+C to stop it.
+
+- **What it shows:** totals by severity; alerts over time, by rule; alerts by rule; the addresses that triggered the most alerts; the latest 500 alerts (newest first, with a rule filter). With `--flows` it also shows flows by protocol and the top destination ports. Every chart has a table view and a tooltip on hover.
+- **Live:** it reads the files again whenever they change and refreshes every 5 seconds, so you can leave it open next to `live` in a second terminal. Use the same `--alerts` file in both.
+- **Private:** it listens on `127.0.0.1` only (no other computer can open it), answers only requests addressed to `127.0.0.1` or `localhost`, and loads nothing from the internet. It only reads the files.
+- **No extra packages:** it uses Python's built-in web server, and the page draws its own charts.
+- `--port 8051` if 8050 is busy. It follows your system's light or dark mode.
+
+Try it on the demo capture:
+
+```powershell
+.venv\Scripts\python.exe -m nids demo --out data/demo.pcap
+.venv\Scripts\python.exe -m nids read data/demo.pcap --alerts data/alerts_demo.jsonl --flows data/flows_demo.csv
+.venv\Scripts\python.exe -m nids dashboard --alerts data/alerts_demo.jsonl --flows data/flows_demo.csv
 ```
 
 ## Flows (input for machine learning)
@@ -221,6 +245,8 @@ nids/flows.py           (with --flows) packets -> flows -> one CSV row per flow
 nids/cicflows.py        (with --flows --flow-format cic) the same, CIC-IDS2017 style
 nids/train.py           (python -m nids train) CIC-IDS2017 CSVs -> model in models/
 nids/ml.py              (with --ml) finished CIC flows -> model -> ml_flow alerts
+nids/dashboard.py       (python -m nids dashboard) alerts.jsonl + flows CSV -> local web page
+nids/dashboard_static/  the page: index.html, app.css, app.js (draws the charts in SVG)
 ```
 
 - `nids/packet.py`: `PacketInfo` and the TCP flag constants. The detectors never touch Scapy, so they are easy to test.
@@ -234,7 +260,7 @@ nids/ml.py              (with --ml) finished CIC flows -> model -> ml_flow alert
 .venv\Scripts\python.exe -m pytest
 ```
 
-96 tests (passing on 2026-12-26). They need no network and no Npcap.
+128 tests (passing on 2026-12-27). They need no network and no Npcap.
 
 ## Limitations
 
@@ -255,7 +281,7 @@ nids/ml.py              (with --ml) finished CIC flows -> model -> ml_flow alert
    - ~~CIC-IDS2017-compatible flows (`--flow-format cic`)~~
    - ~~Train a model on a public dataset: the corrected CIC-IDS2017~~ (`python -m nids train`; [plan](docs/TRAINING_PLAN.md), [results](docs/ML_RESULTS.md), [dataset notes](docs/DATASET_CICIDS2017.md))
    - ~~Score flows and raise ML alerts next to the rule alerts~~ (`--ml`; [rules and results](docs/LIVE_SCORING.md))
-4. Dashboard (Streamlit or Flask).
+4. ~~Dashboard~~ (`python -m nids dashboard`; Python's built-in web server, no extra packages)
 
 ## Privacy
 

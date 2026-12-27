@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nids dashboard</title>
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<main class="viz-root">
+  <header class="top">
+    <div>
+      <h1>nids dashboard</h1>
+      <p class="sub" id="files"></p>
+    </div>
+    <div class="status">
+      <span id="status" aria-live="polite">Loading…</span>
+      <button type="button" id="pause">Pause</button>
+    </div>
+  </header>
+
+  <div id="notice" class="notice" hidden></div>
+
+  <section class="tiles" id="tiles" aria-label="Totals"></section>
+
+  <section class="card">
+    <h2>Alerts over time</h2>
+    <p class="sub" id="timeline-sub"></p>
+    <div class="legend" id="timeline-legend"></div>
+    <div class="chart" id="timeline-chart"></div>
+    <details><summary>Table view</summary><div class="table-wrap" id="timeline-table"></div></details>
+  </section>
+
+  <div class="grid2">
+    <section class="card">
+      <h2>Alerts by rule</h2>
+      <p class="sub">How many alerts each detector raised</p>
+      <div class="chart" id="rules-chart"></div>
+      <details><summary>Table view</summary><div class="table-wrap" id="rules-table"></div></details>
+    </section>
+    <section class="card">
+      <h2>Top sources</h2>
+      <p class="sub">Addresses that triggered the most alerts</p>
+      <div class="chart" id="sources-chart"></div>
+      <details><summary>Table view</summary><div class="table-wrap" id="sources-table"></div></details>
+    </section>
+  </div>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>Latest alerts</h2>
+      <label class="filter">Rule <select id="rule-filter"></select></label>
+    </div>
+    <p class="sub" id="alerts-sub"></p>
+    <div class="table-wrap" id="alerts-table"></div>
+  </section>
+
+  <section id="flows-section" hidden>
+    <h2 class="section-title">Flows</h2>
+    <p class="sub" id="flows-sub"></p>
+    <div class="grid2">
+      <section class="card">
+        <h2>Flows by protocol</h2>
+        <div class="chart" id="protocols-chart"></div>
+        <details><summary>Table view</summary><div class="table-wrap" id="protocols-table"></div></details>
+      </section>
+      <section class="card">
+        <h2>Top destination ports</h2>
+        <p class="sub">TCP and UDP only</p>
+        <div class="chart" id="ports-chart"></div>
+        <details><summary>Table view</summary><div class="table-wrap" id="ports-table"></div></details>
+      </section>
+    </div>
+  </section>
+
+  <footer class="foot">
+    Runs on this computer only (127.0.0.1) and loads nothing from the internet.
+    Alerts from real traffic show your IP addresses: think before you share a screenshot.
+  </footer>
+</main>
+<div id="tooltip" class="tooltip" role="tooltip" hidden></div>
+</body>
+</html>

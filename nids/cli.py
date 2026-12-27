@@ -1,4 +1,4 @@
-"""Command line: python -m nids interfaces | demo | live | read FILE | train"""
+"""Command line: python -m nids interfaces | demo | live | read FILE | train | dashboard"""
 
 from __future__ import annotations
 
@@ -38,6 +38,16 @@ def _positive_seconds(text: str) -> float:
         raise argparse.ArgumentTypeError(f"not a number: {text!r}") from None
     if value <= 0:
         raise argparse.ArgumentTypeError("must be more than 0")
+    return value
+
+
+def _port(text: str) -> int:
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a whole number: {text!r}") from None
+    if not 0 <= value <= 65535:
+        raise argparse.ArgumentTypeError("must be from 0 to 65535 (0: any free port)")
     return value
 
 
@@ -98,6 +108,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("train", add_help=False,
                    help="train the flow classifier on CIC-IDS2017 (see 'train --help')")
+
+    dash = sub.add_parser("dashboard", help="show the alerts (and flows) in your web browser; "
+                                            "only this computer can open it")
+    dash.add_argument("--alerts", default="alerts.jsonl",
+                      help="alerts file to show (default: alerts.jsonl)")
+    dash.add_argument("--flows", metavar="FILE", help="also show a flows file (--flows output)")
+    dash.add_argument("--port", type=_port, default=8050,
+                      help="port on 127.0.0.1 (default: 8050)")
     return parser
 
 
@@ -112,6 +130,10 @@ def main(argv: list[str] | None = None) -> int:
         from nids.capture import list_interfaces
         print(list_interfaces())
         return 0
+
+    if args.command == "dashboard":
+        from nids.dashboard import serve
+        return serve(args.alerts, args.flows, args.port)
 
     if args.command == "demo":
         from nids.demo import write_demo_pcap
