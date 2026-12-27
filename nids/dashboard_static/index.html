@@ -3,20 +3,42 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>nids dashboard</title>
+<title>Network Threat Monitor</title>
 <link rel="stylesheet" href="/app.css">
 <script src="/app.js" defer></script>
 </head>
 <body>
 <main class="viz-root">
-  <header class="top">
-    <div>
-      <h1>nids dashboard</h1>
-      <p class="sub" id="files"></p>
+  <header class="hero">
+    <div class="hero-top">
+      <div class="brand">
+        <svg class="logo" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M12 2.5 4.5 5.4v5.8c0 4.7 3.2 8.9 7.5 10.3 4.3-1.4 7.5-5.6 7.5-10.3V5.4L12 2.5Z"
+                fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+          <path d="m8.6 12 2.4 2.4 4.4-4.8" fill="none" stroke="currentColor" stroke-width="1.7"
+                stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <div>
+          <h1>Network Threat Monitor</h1>
+          <p class="tagline">Real-time intrusion detection for this computer: rule-based detectors and a
+            machine-learning model watch the network traffic and raise alerts.</p>
+        </div>
+      </div>
+      <div class="controls">
+        <span class="live" id="live"><span class="dot" aria-hidden="true"></span><span id="status" aria-live="polite">Connecting…</span></span>
+        <button type="button" id="pause">Pause</button>
+      </div>
     </div>
-    <div class="status">
-      <span id="status" aria-live="polite">Loading…</span>
-      <button type="button" id="pause">Pause</button>
+    <ul class="detectors" aria-label="Detectors">
+      <li><span class="sw s1" aria-hidden="true"></span>Port scan</li>
+      <li><span class="sw s2" aria-hidden="true"></span>SYN flood</li>
+      <li><span class="sw s3" aria-hidden="true"></span>ICMP flood</li>
+      <li><span class="sw s4" aria-hidden="true"></span>ARP spoofing</li>
+      <li><span class="sw s5" aria-hidden="true"></span>ML model (CIC-IDS2017)</li>
+    </ul>
+    <div class="hero-foot">
+      <p class="level" id="level" aria-live="polite"></p>
+      <p class="files" id="files"></p>
     </div>
   </header>
 
@@ -34,7 +56,7 @@
 
   <div class="grid2">
     <section class="card">
-      <h2>Alerts by rule</h2>
+      <h2>Alerts by detector</h2>
       <p class="sub">How many alerts each detector raised</p>
       <div class="chart" id="rules-chart"></div>
       <details><summary>Table view</summary><div class="table-wrap" id="rules-table"></div></details>
@@ -50,18 +72,19 @@
   <section class="card">
     <div class="card-head">
       <h2>Latest alerts</h2>
-      <label class="filter">Rule <select id="rule-filter"></select></label>
+      <label class="filter">Detector <select id="rule-filter"></select></label>
     </div>
     <p class="sub" id="alerts-sub"></p>
     <div class="table-wrap" id="alerts-table"></div>
   </section>
 
   <section id="flows-section" hidden>
-    <h2 class="section-title">Flows</h2>
+    <h2 class="section-title">Network traffic</h2>
     <p class="sub" id="flows-sub"></p>
     <div class="grid2">
       <section class="card">
         <h2>Flows by protocol</h2>
+        <p class="sub">A flow is one connection between two addresses</p>
         <div class="chart" id="protocols-chart"></div>
         <details><summary>Table view</summary><div class="table-wrap" id="protocols-table"></div></details>
       </section>

@@ -1,6 +1,8 @@
-# nids: a small network intrusion detection system
+# Network Threat Monitor
 
-A learning project: a Python program that watches the network traffic of your own laptop and raises alerts for a few common attacks. It reads live traffic (with Npcap on Windows) or saved capture files (`.pcap`, `.pcapng`).
+**Real-time intrusion detection for your own laptop: rule-based detectors and a machine-learning model watch the network traffic, raise alerts, and show them on a live dashboard.**
+
+A learning project: a Python program that watches the network traffic of your own laptop and raises alerts for a few common attacks. It reads live traffic (with Npcap on Windows) or saved capture files (`.pcap`, `.pcapng`). The Python package and its commands are called `nids` (`python -m nids ...`).
 
 **Status:** all four roadmap steps are done: rule-based detection, flow recording, a machine-learning model trained on the public CIC-IDS2017 dataset (`--ml`), and a local dashboard in your web browser (`dashboard`). It has been tried live on the owner's laptop: 5 minutes of normal traffic and one port scan (see [ML alerts](#ml-alerts---ml)).
 
@@ -92,7 +94,7 @@ See the alerts file (and, if you like, a flows file) as charts and a table in yo
 
 Then open the address it prints, `http://127.0.0.1:8050/`. Press Ctrl+C to stop it.
 
-- **What it shows:** totals by severity; alerts over time, by rule; alerts by rule; the addresses that triggered the most alerts; the latest 500 alerts (newest first, with a rule filter). With `--flows` it also shows flows by protocol and the top destination ports. Every chart has a table view and a tooltip on hover.
+- **What it shows:** a title band with the detectors, a live/paused indicator and the current threat level (the highest severity among the alerts, or "All clear"); totals by severity; alerts over time, by detector; alerts by detector; the addresses that triggered the most alerts; the latest 500 alerts (newest first, with a rule filter). With `--flows` it also shows flows by protocol and the top destination ports. Every chart has a table view and a tooltip on hover.
 - **Live:** it reads the files again whenever they change and refreshes every 5 seconds, so you can leave it open next to `live` in a second terminal. Use the same `--alerts` file in both.
 - **Private:** it listens on `127.0.0.1` only (no other computer can open it), answers only requests addressed to `127.0.0.1` or `localhost`, and loads nothing from the internet. It only reads the files.
 - **No extra packages:** it uses Python's built-in web server, and the page draws its own charts.

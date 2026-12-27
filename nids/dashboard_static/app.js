@@ -1,11 +1,14 @@
-// nids dashboard: asks the local server for /api/data every few seconds and draws
-// the charts with plain SVG. All text from the files is set with textContent, never
-// as HTML, so an alert message can never become part of the page.
+// Network Threat Monitor (python -m nids dashboard): asks the local server for /api/data
+// every few seconds and draws the charts with plain SVG. All text from the files is set
+// with textContent, never as HTML, so an alert message can never become part of the page.
 "use strict";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 // Each built-in rule keeps its colour slot, whichever rules are present (colour follows the rule).
 const RULE_SLOTS = { port_scan: "s1", syn_flood: "s2", icmp_flood: "s3", arp_spoof: "s4", ml_flow: "s5" };
+// Names shown on the page; the alert file keeps the rule ids (other rules show their id).
+const RULE_NAMES = { port_scan: "Port scan", syn_flood: "SYN flood", icmp_flood: "ICMP flood",
+                     arp_spoof: "ARP spoofing", ml_flow: "ML model" };
 const SEVERITY = {
   high: { icon: "▲", label: "High" },
   medium: { icon: "◆", label: "Medium" },
@@ -39,6 +42,7 @@ function svgText(attrs, text) {
 }
 
 const slotOf = (rule) => RULE_SLOTS[rule] || "s-other";
+const ruleName = (rule) => RULE_NAMES[rule] || rule;
 const fmt = (n) => Number(n).toLocaleString("en-US");
 const fmtTick = (v) => (v >= 10000 ? fmt(v / 1000) + "K" : fmt(v));
 const pct = (n, total) => (total ? (100 * n / total).toFixed(n === total ? 0 : 1) + "%" : "0%");
@@ -193,7 +197,7 @@ function drawTimeline(container, tl, rules) {
     hoverable(hit, `${b.title}: ${b.total} alerts`, (t) => {
       tipTitle(t, b.title);
       if (!present.length) return tipNote(t, "No alerts");
-      present.forEach((r) => tipRow(t, slotOf(r), r, b.counts[r]));
+      present.forEach((r) => tipRow(t, slotOf(r), ruleName(r), b.counts[r]));
       if (present.length > 1) tipRow(t, null, "Total", b.total);
     });
     s.append(hit);
@@ -204,11 +208,12 @@ function drawTimeline(container, tl, rules) {
 // Horizontal bars: one row per item, value at the tip.
 function drawBars(container, items, opts) {
   if (!items.length) return emptyNote(container, opts.empty || "Nothing yet.");
+  const label = opts.label || ((name) => name);
   const W = Math.max(280, container.clientWidth);
   const rowH = 28;
   const barH = 16;
   // Label column as wide as the longest name (about 7 px a character), at most 40% of the chart.
-  const longest = Math.max(...items.map((d) => d.name.length));
+  const longest = Math.max(...items.map((d) => label(d.name).length));
   const labelW = Math.min(Math.round(W * 0.4), Math.max(48, Math.ceil(longest * 7) + 14));
   const valueW = 64;
   const H = items.length * rowH + 6;
@@ -223,13 +228,13 @@ function drawBars(container, items, opts) {
     const rowTop = 3 + i * rowH;
     const yTop = rowTop + (rowH - barH) / 2;
     s.append(svgText({ x: labelW - 8, y: yTop + barH / 2 + 4, "text-anchor": "end", class: "label" },
-                     truncate(d.name, maxChars)));
+                     truncate(label(d.name), maxChars)));
     const w = Math.max(2, (d.count / max) * pw);
     s.append(svg("path", { d: roundedRight(labelW + 1, yTop, w, barH), class: opts.slot(d.name) }));
     s.append(svgText({ x: labelW + 1 + w + 6, y: yTop + barH / 2 + 4, class: "value" }, fmt(d.count)));
     const hit = svg("rect", { x: 0, y: rowTop, width: W, height: rowH, class: "hit" });
-    hoverable(hit, `${d.name}: ${d.count}`, (t) => {
-      tipTitle(t, d.name);
+    hoverable(hit, `${label(d.name)}: ${d.count}`, (t) => {
+      tipTitle(t, label(d.name));
       tipRow(t, opts.slot(d.name), opts.unit, d.count);
       tipNote(t, `${pct(d.count, total)} of ${fmt(total)}`);
     });
@@ -241,7 +246,7 @@ function drawBars(container, items, opts) {
 // --- the page sections ---------------------------------------------------------------------
 
 function tile(label, value, opts = {}) {
-  const t = el("div", "tile" + (opts.hero ? " hero" : ""));
+  const t = el("div", "tile" + (opts.hero ? " big" : "") + (opts.severity ? " tile-" + opts.severity : ""));
   const lab = el("div", "label");
   if (opts.severity) {
     const sev = SEVERITY[opts.severity];
@@ -260,17 +265,36 @@ function drawTiles(a, flows) {
   const tiles = document.getElementById("tiles");
   const mlCount = (a.by_rule.find((r) => r.name === "ml_flow") || { count: 0 }).count;
   const items = [
-    tile("Alerts", a.total, { hero: true, note: a.time_range || "none yet" }),
+    tile("Total alerts", a.total, { hero: true, note: a.time_range || "none yet" }),
     tile("High", a.by_severity.high, { severity: "high" }),
     tile("Medium", a.by_severity.medium, { severity: "medium" }),
     tile("Low", a.by_severity.low, { severity: "low" }),
-    tile("ML alerts", mlCount, { note: "rule ml_flow" }),
+    tile("ML model alerts", mlCount, { note: "flows it scored as attacks" }),
   ];
   if (flows) {
-    const note = !flows.exists ? "no file yet" : flows.format ? `${flows.format} format` : "none written yet";
+    const note = !flows.exists ? "no file yet" : flows.format ? `connections, ${flows.format} format` : "none written yet";
     items.push(tile("Flows", flows.total, { note }));
   }
   tiles.replaceChildren(...items);
+}
+
+// One line under the title: the highest severity present, with its icon (never colour alone).
+function drawLevel(a) {
+  const level = document.getElementById("level");
+  let cls = "level-none", icon = "○", head = "Waiting for alerts", rest = " · the page updates by itself";
+  const s = a.by_severity;
+  if (a.error) {
+    [cls, icon, head, rest] = ["level-medium", "◆", "Cannot read the alerts file", " · see the note below"];
+  } else if (a.exists) {
+    const parts = ["high", "medium", "low"].filter((k) => s[k]).map((k) => `${fmt(s[k])} ${k}`);
+    if (s.high) [cls, icon, head] = ["level-high", "▲", "High-severity alerts"];
+    else if (s.medium) [cls, icon, head] = ["level-medium", "◆", "Medium-severity alerts"];
+    else if (s.low) [cls, icon, head] = ["level-low", "●", "Low-severity alerts"];
+    else [cls, icon, head] = ["level-clear", "✓", "All clear"];
+    rest = a.total ? ` · ${fmt(a.total)} in total (${parts.join(", ")})` : " · no alerts in this file";
+  }
+  level.className = "level " + cls;
+  level.replaceChildren(el("span", "icon", icon), el("strong", null, head), document.createTextNode(rest));
 }
 
 function drawNotice(data) {
@@ -298,7 +322,7 @@ function drawLegend(rules) {
   const legend = document.getElementById("timeline-legend");
   legend.replaceChildren(...rules.map((r) => {
     const item = el("span", "legend-item");
-    item.append(swatch(slotOf(r)), el("span", null, r));
+    item.append(swatch(slotOf(r)), el("span", null, ruleName(r)));
     return item;
   }));
 }
@@ -306,7 +330,7 @@ function drawLegend(rules) {
 function drawAlertsTable(a) {
   const select = document.getElementById("rule-filter");
   const chosen = select.value || "";
-  select.replaceChildren(new Option("All", ""), ...a.rules.map((r) => new Option(r, r)));
+  select.replaceChildren(new Option("All", ""), ...a.rules.map((r) => new Option(ruleName(r), r)));
   select.value = a.rules.includes(chosen) ? chosen : "";
   const rows = a.latest.filter((r) => !select.value || r.rule === select.value);
 
@@ -317,11 +341,11 @@ function drawAlertsTable(a) {
     return emptyNote(container, "No alerts yet.");
   }
   const shown = a.latest.length < a.total ? `the latest ${fmt(a.latest.length)} of ${fmt(a.total)}` : `all ${fmt(a.total)}`;
-  sub.textContent = `Newest first; ${shown} alerts` + (select.value ? `, ${fmt(rows.length)} from ${select.value}` : "");
+  sub.textContent = `Newest first; ${shown} alerts` + (select.value ? `, ${fmt(rows.length)} from ${ruleName(select.value)}` : "");
 
   const table = el("table");
   const head = el("tr");
-  for (const h of ["Time", "Severity", "Rule", "Source", "Destination", "Message"]) head.append(el("th", null, h));
+  for (const h of ["Time", "Severity", "Detector", "Source", "Destination", "Message"]) head.append(el("th", null, h));
   const thead = el("thead");
   thead.append(head);
   const body = el("tbody");
@@ -339,7 +363,7 @@ function drawAlertsTable(a) {
     }
     const ruleCell = el("td");
     const rc = el("span", "rule-cell");
-    rc.append(swatch(slotOf(r.rule)), el("span", null, r.rule));
+    rc.append(swatch(slotOf(r.rule)), el("span", null, ruleName(r.rule)));
     ruleCell.append(rc);
     tr.append(sevCell, ruleCell, el("td", "addr", r.src_ip), el("td", "addr", r.dst_ip), el("td", "msg", r.message));
     body.append(tr);
@@ -353,24 +377,26 @@ function render(data) {
   const a = data.alerts;
   const f = data.flows;
   document.getElementById("files").textContent =
-    `Alerts: ${a.file}` + (f ? ` · Flows: ${f.file}` : "");
+    `Alerts file: ${a.file}` + (f ? ` · Flows file: ${f.file}` : "");
   drawNotice(data);
+  drawLevel(a);
   drawTiles(a, f);
 
   const tl = a.timeline;
   document.getElementById("timeline-sub").textContent =
-    tl.buckets.length ? `Alerts per ${tl.bucket_text}, by rule` : "";
+    tl.buckets.length ? `Alerts per ${tl.bucket_text}, by detector` : "";
   drawLegend(a.rules);
   drawTimeline(document.getElementById("timeline-chart"), tl, a.rules);
   makeTable(document.getElementById("timeline-table"),
-            ["Interval starting", ...a.rules, "Total"],
+            ["Interval starting", ...a.rules.map(ruleName), "Total"],
             tl.buckets.map((b) => [b.title, ...a.rules.map((r) => b.counts[r]), b.total]),
             [false, ...a.rules.map(() => true), true]);
 
   drawBars(document.getElementById("rules-chart"), a.by_rule,
-           { slot: slotOf, unit: "Alerts", total: a.total, empty: "No alerts yet.", aria: "Alerts by rule" });
-  makeTable(document.getElementById("rules-table"), ["Rule", "Alerts"],
-            a.by_rule.map((d) => [d.name, d.count]), [false, true]);
+           { slot: slotOf, label: ruleName, unit: "Alerts", total: a.total, empty: "No alerts yet.",
+             aria: "Alerts by detector" });
+  makeTable(document.getElementById("rules-table"), ["Detector", "Alerts"],
+            a.by_rule.map((d) => [ruleName(d.name), d.count]), [false, true]);
 
   drawBars(document.getElementById("sources-chart"), a.top_sources,
            { slot: () => "s1", unit: "Alerts", total: a.total, empty: "No alerts yet.",
@@ -384,7 +410,7 @@ function render(data) {
   flowsSection.hidden = !f;
   if (f) {
     document.getElementById("flows-sub").textContent = f.exists && !f.error
-      ? `${fmt(f.total)} flows (connections) in the file, ${f.format} format`
+      ? `${fmt(f.total)} flows (connections) recorded, ${f.format} format`
       : "";
     drawBars(document.getElementById("protocols-chart"), f.by_protocol,
              { slot: () => "s1", unit: "Flows", total: f.total, empty: "No flows yet.", aria: "Flows by protocol" });
@@ -400,8 +426,10 @@ function render(data) {
 
 // --- refreshing ---------------------------------------------------------------------------
 
-function setStatus(text) {
+// state: "live", "paused" or "offline" (the dot's colour; the words say the same).
+function setStatus(text, state) {
   document.getElementById("status").textContent = text;
+  document.getElementById("live").className = "live is-" + state;
 }
 
 async function refresh() {
@@ -410,14 +438,16 @@ async function refresh() {
     if (!response.ok) throw new Error("HTTP " + response.status);
     const data = await response.json();
     const every = data.refresh_seconds;
-    setStatus(`Updated ${new Date().toLocaleTimeString()}` + (paused ? " · paused" : ` · refreshes every ${every} s`));
+    const time = new Date().toLocaleTimeString();
+    if (paused) setStatus(`Paused · updated ${time}`, "paused");
+    else setStatus(`Live · updated ${time} · every ${every} s`, "live");
     if (data.version !== lastVersion) {
       lastVersion = data.version;
       current = data;
       render(data);
     }
   } catch (e) {
-    setStatus("Cannot reach the dashboard server. Is it still running?");
+    setStatus("Offline: cannot reach the dashboard server. Is it still running?", "offline");
   }
 }
 
@@ -436,7 +466,7 @@ document.getElementById("pause").addEventListener("click", (e) => {
   e.currentTarget.textContent = paused ? "Resume" : "Pause";
   if (paused) {
     clearTimeout(timer);
-    setStatus("Paused");
+    setStatus("Paused", "paused");
   } else {
     refresh().then(schedule);
   }
