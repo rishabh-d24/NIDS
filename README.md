@@ -213,7 +213,7 @@ The demo's 100 port-scan probes got an attack probability of 0.57 (most likely c
 
 How the threshold changes recall and false alarms on the 2017 test network is in [docs/ML_THRESHOLDS.md](docs/ML_THRESHOLDS.md). That page is descriptive only, because that test set had already been used.
 
-**First live test** (2026-12-26, 5 minutes of normal use on the owner's Wi-Fi): 118 connections scored, **0 flagged** (highest attack probability 0.017), 0 rule alerts. That is too few connections to measure the false-alarm rate closely: it shows only that the rate is probably below about 2.5 %.
+**First live test** (2026-12-26, 5 minutes of normal use on the owner's Wi-Fi): 118 connections scored, **0 flagged** (highest attack probability 0.017), 0 rule alerts. That is too few connections to measure the false-alarm rate closely: it shows only that the rate is probably below about 2.5 %. A second 5-minute sample (2026-12-27): 83 connections, **0 flagged** (highest 0.0013), 0 rule alerts; together 0 in 201, so probably below about 1.5 %.
 
 **Live port scan** (2026-12-27, `nmap -sS` of 1,000 ports from Ubuntu in WSL on the same laptop, Windows Firewall on): the rule-based detector raised a `port_scan` alert; **the ML model did not see the scan**. The firewall answered none of the 2,000 probes, so each one is a one-packet flow, and one-packet flows are not scored (CIC-IDS2017 has none to learn from). Details: [docs/LIVE_SCORING.md](docs/LIVE_SCORING.md).
 

@@ -66,9 +66,14 @@ After the code is written, the effect of the threshold is computed once on the t
 - **ML model: did not see it.** Every probe became a one-packet flow (2,001 one-packet flows in all), and one-packet flows are not written or scored, as in CIC-IDS2017. Each retry made its own flow, so nmap must have sent it from a different source port (inferred: a retry from the same port would have made a 2-packet flow). The model scored only the 50 flows with 2 or more packets, all UDP background traffic from Ubuntu: 0 flagged, highest attack probability 0.0.
 - What this shows: against a host whose firewall drops probes, the ML scoring as built cannot see a SYN scan, so the rule-based detector is the one that catches it. Scoring one-packet flows would not be a quick fix, because the model never saw such flows in training (the dataset has none). Still untested: a scan of a host that answers (closed ports reply with RST, which gives 2-packet flows the model can score), and any other attack type.
 
+**Live capture, normal traffic, second sample** (2026-12-27, the same laptop and Wi-Fi, 300 s while the owner was asked to use the internet as usual, with the dashboard open; same command; totals only):
+- 2,837 packets (TCP 1,908, UDP 521, ARP 128, other 280); 83 flows scored, 25 one-packet flows not scored, none with duration 0. Busiest destination ports: TCP 443 (23 flows), UDP 53 (20), UDP 123 (18), UDP 443 (8).
+- **0 flows flagged, 0 ML alerts**, 0 rule-based alerts. Highest attack probability 0.0013 (median 0.0; 99th percentile 0.0007).
+- Both normal samples together: 0 false alarms in 201 scored flows, so the false-alarm rate is probably below about 1.5 % (rule of three: 3 ÷ 201). Still too few flows to compare with the 0.33 % on the 2017 test network.
+
 ## What this cannot show
 
-- The false-alarm rate on your own network with any precision; so far only one 5-minute capture (above).
+- The false-alarm rate on your own network with any precision; so far two 5-minute captures (201 flows).
 - Whether the ML model catches a live scan of a host that answers, or any live attack other than the firewalled port scan above.
 
 ## Changes
